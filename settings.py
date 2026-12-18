@@ -12,6 +12,7 @@ from AppKit import (
     NSNumberFormatter, NSStackView, NSStepper, NSTextField, NSUserInterfaceLayoutOrientationHorizontal,
     NSUserInterfaceLayoutOrientationVertical, NSView, NSWindow, NSWindowStyleMaskClosable,
     NSWindowStyleMaskTitled, NSColor, NSStackViewGravityTrailing, NSBezelStyleRounded, NSEdgeInsetsMake,
+    NSSegmentedControl,
 )
 from Foundation import NSMakeRect, NSObject
 
@@ -90,13 +91,45 @@ def note(text: str) -> NSTextField:
     return t
 
 
+def decimal_field(value: float, lo: float, hi: float) -> NSTextField:
+    fmt = NSNumberFormatter.alloc().init()
+    fmt.setNumberStyle_(1)  # decimal
+    fmt.setMinimum_(lo)
+    fmt.setMaximum_(hi)
+    fmt.setMaximumFractionDigits_(4)
+    fmt.setUsesGroupingSeparator_(False)
+    f = NSTextField.textFieldWithString_("")
+    f.setFormatter_(fmt)
+    f.setDoubleValue_(float(value))
+    f.setAlignment_(2)
+    f.widthAnchor().constraintEqualToConstant_(100).setActive_(True)
+    return f
+
+
+def make_grid(rows: list, empty) -> NSGridView:
+    grid = NSGridView.gridViewWithViews_(rows)
+    grid.setRowSpacing_(8)
+    grid.setColumnSpacing_(10)
+    grid.columnAtIndex_(0).setXPlacement_(NSGridCellPlacementTrailing)
+    grid.setRowAlignment_(NSLayoutAttributeFirstBaseline)
+    for i, r in enumerate(rows):
+        if r[1] is empty and r[0] is not empty:  # section titles span both columns
+            grid.mergeCellsInHorizontalRange_verticalRange_((0, 2), (i, 1))
+            grid.cellAtColumnIndex_rowIndex_(0, i).setXPlacement_(2)  # leading
+            if i:
+                grid.rowAtIndex_(i).setTopPadding_(10)
+    return grid
+
+
 class SettingsWindow(NSObject):
     """Shows config.json as a form. on_save(new_cfg) -> error string or None."""
 
-    def initWithConfig_onSave_(self, cfg, on_save):
+    def initWithConfig_onSave_extras_(self, cfg, on_save, extras):
+        """extras: {"accounts": {"rivian": text, "tesla": text}, "on_signin": fn(kind)}"""
         self = objc.super(SettingsWindow, self).init()
         self.cfg = copy.deepcopy(cfg)
         self.on_save = on_save
+        self.extras = extras or {}
         b = self.cfg["backup"]
         w = self.cfg.setdefault("weather", {})
         for k, v in {"enabled": True, "sunny_hours": 4, "sunny_start_percent": 70,
@@ -169,54 +202,133 @@ class SettingsWindow(NSObject):
             [label("Between"), times],
             [label("Charge at"), self.b_amps.view],
         ]
+        # Home & Accounts tab
+        loc = self.cfg.get("home_location") or {}
+        self.lat = decimal_field(loc.get("latitude", 0.0), -90, 90)
+        self.lon = decimal_field(loc.get("longitude", 0.0), -180, 180)
+        self.place = NSTextField.textFieldWithString_("")
+        self.place.setPlaceholderString_("City, e.g. Orlando")
+        self.place.widthAnchor().constraintEqualToConstant_(170).setActive_(True)
+        find = NSButton.buttonWithTitle_target_action_("Find", self, "findPlace:")
+        self.place_note = note("Used for the sun forecast. Two decimals are enough.")
+        accounts = self.extras.get("accounts") or {}
+        self.acct_rows = []
+        acct_views = {}
+        for kind, name in (("rivian", "Rivian"), ("tesla", "Tesla")):
+            status = NSTextField.labelWithString_(accounts.get(kind, "Not signed in"))
+            status.setTextColor_(NSColor.secondaryLabelColor())
+            btn = NSButton.buttonWithTitle_target_action_(
+                "Sign In Again…" if accounts.get(kind) == "Signed in" else "Sign In…", self, f"signIn{name}:")
+            v = NSStackView.stackViewWithViews_([status, btn])
+            v.setSpacing_(10)
+            acct_views[kind] = v
+        more_rows = [
+            [section("Home"), empty],
+            [label("Latitude"), self.lat],
+            [label("Longitude"), self.lon],
+            [label("Look up"), NSStackView.stackViewWithViews_([self.place, find])],
+            [empty, self.place_note],
+            [section("Accounts"), empty],
+            [label("Rivian"), acct_views["rivian"]],
+            [label("Tesla"), acct_views["tesla"]],
+            [empty, note("Signing in opens a Terminal window on the Mac that runs the service, so "
+                         "your password never goes through this app. Signing in to Rivian also "
+                         "adds your cars. Reopen Settings afterwards to see them.")],
+        ]
+
         self.error = note("")
         self.error.setTextColor_(NSColor.systemRedColor())
         cancel = NSButton.buttonWithTitle_target_action_("Cancel", self, "cancel:")
         cancel.setKeyEquivalent_("\x1b")
         save = NSButton.buttonWithTitle_target_action_("Save", self, "save:")
         save.setKeyEquivalent_("\r")
-        buttons = NSStackView.stackViewWithViews_([cancel, save])
+        buttons = NSStackView.alloc().init()
         buttons.setSpacing_(8)
+        for v in (self.error, cancel, save):
+            buttons.addView_inGravity_(v, NSStackViewGravityTrailing)
 
-        rows += [[empty, self.error], [empty, buttons]]
-        grid = NSGridView.gridViewWithViews_(rows)
-        grid.setRowSpacing_(8)
-        grid.setColumnSpacing_(10)
-        grid.columnAtIndex_(0).setXPlacement_(NSGridCellPlacementTrailing)
-        grid.setRowAlignment_(NSLayoutAttributeFirstBaseline)
-        for i, r in enumerate(rows):
-            if r[1] is empty and r[0] is not empty:  # section titles span both columns
-                grid.mergeCellsInHorizontalRange_verticalRange_((0, 2), (i, 1))
-                grid.cellAtColumnIndex_rowIndex_(0, i).setXPlacement_(2)  # leading
-                if i:
-                    grid.rowAtIndex_(i).setTopPadding_(10)
-        grid.rowAtIndex_(len(rows) - 1).setTopPadding_(8)
-        grid.cellAtColumnIndex_rowIndex_(1, len(rows) - 1).setXPlacement_(NSGridCellPlacementTrailing)
+        self.grids = [make_grid(rows, empty), make_grid(more_rows, empty)]
+        self.grids[1].setHidden_(True)
+        self.tabs = NSSegmentedControl.segmentedControlWithLabels_trackingMode_target_action_(
+            ["Charging", "Home & Accounts"], 0, self, "switchTab:")
+        self.tabs.setSelectedSegment_(0)
 
-        root = NSStackView.stackViewWithViews_([grid])
+        root = NSStackView.stackViewWithViews_([self.tabs, *self.grids, buttons])
         root.setOrientation_(NSUserInterfaceLayoutOrientationVertical)
-        root.setAlignment_(4)  # trailing
-        root.setSpacing_(20)
+        root.setAlignment_(9)  # center x
+        root.setSpacing_(18)
+        root.setDetachesHiddenViews_(True)
+        buttons.widthAnchor().constraintEqualToAnchor_(root.widthAnchor()).setActive_(True)
         # Pin the form inside a padded container; the window takes the container's size.
-        container = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, 10, 10))
+        self.container = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, 10, 10))
         root.setTranslatesAutoresizingMaskIntoConstraints_(False)
-        container.addSubview_(root)
-        for a, b, k in ((root.topAnchor(), container.topAnchor(), 20),
-                        (root.leadingAnchor(), container.leadingAnchor(), 24),
-                        (container.trailingAnchor(), root.trailingAnchor(), 24),
-                        (container.bottomAnchor(), root.bottomAnchor(), 20)):
+        self.container.addSubview_(root)
+        for a, b, k in ((root.topAnchor(), self.container.topAnchor(), 16),
+                        (root.leadingAnchor(), self.container.leadingAnchor(), 24),
+                        (self.container.trailingAnchor(), root.trailingAnchor(), 24),
+                        (self.container.bottomAnchor(), root.bottomAnchor(), 20)):
             a.constraintEqualToAnchor_constant_(b, k).setActive_(True)
-        container.layoutSubtreeIfNeeded()
-        size = container.fittingSize()
+        # Same width for both tabs: the wider one sets it.
+        self.grids[1].setHidden_(False)
+        self.grids[0].setHidden_(True)
+        self.container.layoutSubtreeIfNeeded()
+        w1 = self.container.fittingSize().width
+        self.grids[0].setHidden_(False)
+        self.grids[1].setHidden_(True)
+        self.container.layoutSubtreeIfNeeded()
+        size = self.container.fittingSize()
+        self.width = max(size.width, w1)
+        self.container.widthAnchor().constraintEqualToConstant_(self.width).setActive_(True)
 
         self.window = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-            NSMakeRect(0, 0, size.width, size.height), NSWindowStyleMaskTitled | NSWindowStyleMaskClosable,
+            NSMakeRect(0, 0, self.width, size.height), NSWindowStyleMaskTitled | NSWindowStyleMaskClosable,
             NSBackingStoreBuffered, False)
         self.window.setTitle_("Solar Charger Settings")
-        self.window.setContentView_(container)
+        self.window.setContentView_(self.container)
         self.window.setReleasedWhenClosed_(False)
         self.window.center()
         return self
+
+    def switchTab_(self, sender):
+        i = sender.selectedSegment()
+        for n, g in enumerate(self.grids):
+            g.setHidden_(n != i)
+        self.container.layoutSubtreeIfNeeded()
+        h = self.container.fittingSize().height
+        f = self.window.frame()
+        top = f.origin.y + f.size.height
+        frame = self.window.frameRectForContentRect_(NSMakeRect(0, 0, self.width, h))
+        self.window.setFrame_display_animate_(
+            NSMakeRect(f.origin.x, top - frame.size.height, frame.size.width, frame.size.height), True, True)
+
+    def findPlace_(self, _):
+        import json as _json
+        import urllib.parse
+        import urllib.request
+        q = self.place.stringValue().strip()
+        if not q:
+            return
+        try:
+            url = ("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name="
+                   + urllib.parse.quote(q))
+            req = urllib.request.Request(url, headers={"User-Agent": "solar-charger"})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                hit = (_json.load(r).get("results") or [None])[0]
+        except Exception:
+            hit = None
+        if not hit:
+            self.place_note.setStringValue_(f"Couldn't find {q}. Try a nearby city.")
+            return
+        self.lat.setDoubleValue_(round(hit["latitude"], 2))
+        self.lon.setDoubleValue_(round(hit["longitude"], 2))
+        where = ", ".join(x for x in (hit.get("name"), hit.get("admin1"), hit.get("country_code")) if x)
+        self.place_note.setStringValue_(f"Found {where}. Save to use it.")
+
+    def signInRivian_(self, _):
+        (self.extras.get("on_signin") or (lambda k: None))("rivian")
+
+    def signInTesla_(self, _):
+        (self.extras.get("on_signin") or (lambda k: None))("tesla")
 
     @objc.python_method
     def show(self):
@@ -245,6 +357,8 @@ class SettingsWindow(NSObject):
         w["sunny_start_percent"] = self.wx_start.value()
         w["charge_when_no_sun"] = bool(self.wx_full.state())
         w["grid_not_powerwalls"] = bool(self.wx_grid.state())
+        c["home_location"] = {"latitude": round(self.lat.doubleValue(), 4),
+                              "longitude": round(self.lon.doubleValue(), 4)}
         w.pop("cloudy_backup_floor_percent", None)
         w.pop("cloudy_charge_to_limit", None)
 
@@ -260,6 +374,9 @@ class SettingsWindow(NSObject):
 
 
 def validate(c: dict) -> str | None:
+    loc = c.get("home_location") or {}
+    if not (loc.get("latitude") or loc.get("longitude")):
+        return "Set your home location under Home & Accounts."
     if c["pw_stop_percent"] >= c["pw_start_percent"]:
         return "Stop level must be below the start level."
     if c["min_amps"] > c["max_amps"]:

@@ -56,7 +56,8 @@ def sh(cmd: str, timeout: float = 15) -> subprocess.CompletedProcess:
 def snapshot() -> dict:
     """{"reachable", "on", "status"} in one round trip."""
     r = sh(f"launchctl print gui/$(id -u)/{LABEL} >/dev/null 2>&1 && echo ON || echo OFF; "
-           f"echo @@@; cat {STATUS} 2>/dev/null; echo @@@; cat {HERE}/config.json")
+           f"echo @@@; cat {STATUS} 2>/dev/null; echo @@@; cat {HERE}/config.json; "
+           f"echo @@@; ls -a {HERE}/.secrets 2>/dev/null")
     if r.returncode == 255 or not r.stdout:
         return {"reachable": False, "on": False, "status": {}}
     parts = r.stdout.split("@@@\n")
@@ -70,12 +71,47 @@ def snapshot() -> dict:
     if cfg:
         CFG.clear()
         CFG.update(cfg)
-    return {"reachable": True, "on": parts[0].strip() == "ON", "status": load(1)}
+    files = set(parts[3].split()) if len(parts) > 3 else set()
+    return {"reachable": True, "on": parts[0].strip() == "ON", "status": load(1), "files": files}
+
+
+def account_status(snap: dict) -> dict:
+    files, s = snap.get("files") or set(), snap.get("status") or {}
+    alert = (s.get("alert") or "") + (s.get("error") or "")
+    def one(has, name):
+        if not has:
+            return "Not signed in"
+        return "Sign-in expired" if name in alert and ("expired" in alert or "sign-in" in alert) else "Signed in"
+    return {"rivian": one("rivian.json" in files, "Rivian"),
+            "tesla": one(".pypowerwall.auth" in files, "Tesla")}
+
+
+def open_signin(kind: str) -> None:
+    """Sign in through a Terminal window, on the service's Mac (over SSH when remote)."""
+    run = f"cd {HERE} && SOLAR_SIGNIN_WINDOW=1 ./signin.sh {kind}"
+    cmd = f"ssh -t {REMOTE} '{run}'" if REMOTE else run
+    folder = os.path.expanduser("~/Library/Caches/solar-charger")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"signin-{kind}.command")
+    with open(path, "w") as f:
+        f.write(f"#!/bin/zsh\nclear\n{cmd}\nexit\n")
+    os.chmod(path, 0o700)
+    subprocess.run(["open", path])
 
 
 def save_config(cfg: dict) -> str | None:
     """Write config.json on the service's Mac. The service picks it up at its next check."""
     import base64
+    # Keep cars added by a sign-in since the window opened; apply the form's on/off by id.
+    fresh = sh(f"cat {HERE}/config.json")
+    try:
+        current = json.loads(fresh.stdout) if fresh.returncode == 0 and fresh.stdout.strip() else {}
+    except ValueError:
+        current = {}
+    if current.get("vehicles"):
+        on = {v["id"]: v.get("enabled", True) for v in cfg.get("vehicles", [])}
+        cfg = {**cfg, "vehicles": [{**v, "enabled": on.get(v["id"], v.get("enabled", True))}
+                                   for v in current["vehicles"]]}
     data = base64.b64encode((json.dumps(cfg, indent=2) + "\n").encode()).decode()
     r = sh(f"cd {HERE} && echo {data} | base64 -D > config.json.tmp && mv config.json.tmp config.json")
     if r.returncode != 0:
@@ -470,7 +506,8 @@ class Controller(NSObject):
 
     @objc.python_method
     def showSettings(self):
-        self.settings = SettingsWindow.alloc().initWithConfig_onSave_(dict(CFG), save_config)
+        self.settings = SettingsWindow.alloc().initWithConfig_onSave_extras_(
+            dict(CFG), save_config, {"accounts": account_status(self.snap), "on_signin": open_signin})
         self.settings.show()
 
     def showLog_(self, _):

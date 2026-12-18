@@ -465,12 +465,31 @@ async def restore(cfg: dict) -> None:
         os.remove(STATE_FILE)
 
 
-async def list_vehicles() -> None:
+async def fetch_vehicles() -> list[dict]:
     async with Rivian(**json.load(open(os.path.join(SECRETS, "rivian.json")))) as r:
         data = await (await r.get_user_information()).json()
+    out = []
     for v in (((data.get("data") or {}).get("currentUser") or {}).get("vehicles") or []):
-        name = v.get("name") or (v.get("vehicle") or {}).get("model") or "vehicle"
-        print(f'{{"id": "{v["id"]}", "name": "{name}", "enabled": true}}')
+        name = v.get("name") or (v.get("vehicle") or {}).get("model") or "Rivian"
+        out.append({"id": v["id"], "name": name, "enabled": True})
+    return out
+
+
+def add_vehicles(found: list[dict]) -> None:
+    """Merge the account's vehicles into config.json (made from the example if missing).
+    Cars already there keep their name and on/off setting."""
+    src = CONFIG_FILE if os.path.exists(CONFIG_FILE) else os.path.join(HERE, "config.example.json")
+    cfg = json.load(open(src))
+    old = {v["id"]: v for v in cfg.get("vehicles", []) if not v["id"].startswith("PASTE-")}
+    cfg["vehicles"] = [{**v, **{k: old[v["id"]][k] for k in ("name", "enabled") if k in old.get(v["id"], {})}}
+                       for v in found]
+    tmp = CONFIG_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
+    os.replace(tmp, CONFIG_FILE)
+    added = [v["name"] for v in found if v["id"] not in old]
+    print(f"Cars in config.json: {', '.join(v['name'] for v in cfg['vehicles']) or 'none found'}"
+          + (f" (added {', '.join(added)})" if added else ""))
 
 
 def main() -> None:
@@ -479,9 +498,14 @@ def main() -> None:
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--restore", action="store_true")
     ap.add_argument("--list-vehicles", action="store_true", help="print your vehicle ids for config.json")
+    ap.add_argument("--add-vehicles", action="store_true", help="add your vehicles to config.json")
     a = ap.parse_args()
     if a.list_vehicles:
-        asyncio.run(list_vehicles())
+        for v in asyncio.run(fetch_vehicles()):
+            print(json.dumps(v, ensure_ascii=False))
+        return
+    if a.add_vehicles:
+        add_vehicles(asyncio.run(fetch_vehicles()))
         return
     if not os.path.exists(CONFIG_FILE):
         raise SystemExit("No config.json yet: copy config.example.json and fill it in (see README).")

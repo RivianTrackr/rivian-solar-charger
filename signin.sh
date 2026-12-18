@@ -1,7 +1,11 @@
 #!/bin/zsh
-# Sign in again to Rivian or Tesla. Passwords stay in this window and are never saved.
+# Sign in to Rivian and/or Tesla: ./signin.sh [rivian|tesla]  (no argument: both)
+# Passwords stay in this window and are never saved; only session tokens go in .secrets/.
 cd "${0:A:h}"; mkdir -p .secrets; chmod 700 .secrets
-.venv/bin/python - <<'PY'
+which=${1:-both}
+
+if [[ $which == rivian || $which == both ]]; then
+  .venv/bin/python - <<'PY'
 import asyncio, getpass, json, os
 from rivian import Rivian
 async def main():
@@ -18,9 +22,17 @@ async def main():
     print("Rivian signed in.")
 asyncio.run(main())
 PY
-read "ans?Sign in to Tesla too? [y/N] "
-if [[ $ans == [yY] ]]; then
-  read "temail?Tesla account email: "
+  .venv/bin/python solar_charger.py --add-vehicles
+fi
+
+if [[ $which == tesla || $which == both ]]; then
+  current=$(cat .secrets/tesla_email 2>/dev/null)
+  read "temail?Tesla account email${current:+ [$current]}: "
+  temail=${temail:-$current}
   print -r -- "$temail" > .secrets/tesla_email; chmod 600 .secrets/tesla_email
   PW_AUTH_PATH="$PWD/.secrets" .venv/bin/python -m pypowerwall setup -cloud -email "$temail"
+fi
+
+if [[ -n $SOLAR_SIGNIN_WINDOW ]]; then
+  echo; read "?Done. Press Return to close this window. "
 fi

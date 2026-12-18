@@ -33,12 +33,9 @@ cd rivian-solar-charger
 ./setup.sh
 ```
 
-`setup.sh` creates a Python environment, signs you in to Rivian and Tesla (passwords stay in the Terminal window and are never saved, only session tokens go in `.secrets/`), copies `config.example.json` to `config.json`, prints your vehicle ids, and starts the menu bar app.
+`setup.sh` creates a Python environment, signs you in to Rivian and Tesla (passwords stay in the Terminal window and are never saved, only session tokens go in `.secrets/`), adds your cars to `config.json`, and starts the menu bar app.
 
-Then edit `config.json`:
-
-- `vehicles`: paste the lines `--list-vehicles` printed, one per car.
-- `home_location`: your home's latitude and longitude, for the sun forecast. Two decimals are enough.
+Then open the menu, choose **Settings…**, and on **Home & Accounts** set your home location (type a city and press Find, or enter latitude and longitude). It's used for the sun forecast. That tab also shows whether Rivian and Tesla are signed in, with buttons to sign in again when a session expires.
 
 Try a read-only check, then turn it on from the menu bar switch:
 
@@ -48,7 +45,7 @@ Try a read-only check, then turn it on from the menu bar switch:
 
 ## Menu bar
 
-The icon is a dimmed sun while off, a sun while it waits, a car with a bolt while charging, and a warning triangle on a problem. The menu shows solar, home, grid and Powerwall power, each car's battery, the sun forecast and today's solar energy. **Settings…** (⌘,) changes the levels, amps, cars, weather options and the overnight backup, and the service picks them up at its next check.
+The icon is a dimmed sun while off, a sun while it waits, a car with a bolt while charging, and a warning triangle on a problem. The menu shows solar, home, grid and Powerwall power, each car's battery, the sun forecast and today's solar energy. **Settings…** (⌘,) has two tabs. **Charging** covers the levels, amps, cars, weather options and the overnight backup. **Home & Accounts** covers your location and the Rivian and Tesla sign-ins. The service picks up changes at its next check.
 
 To watch from a second Mac, clone the repo to the same path there, make sure `ssh yourhost` works with a key, and run:
 
@@ -63,10 +60,10 @@ python3 -m venv .venv && .venv/bin/pip install pyobjc-framework-Cocoa
 .venv/bin/python solar_charger.py --dry-run --once   # one read-only check
 .venv/bin/python solar_charger.py --dry-run          # watch decisions, change nothing
 .venv/bin/python solar_charger.py --restore          # put every original schedule back
-.venv/bin/python solar_charger.py --list-vehicles    # vehicle ids for config.json
+.venv/bin/python solar_charger.py --add-vehicles     # add your cars to config.json
 .venv/bin/python agents.py install service           # same as the menu's switch
 .venv/bin/python agents.py uninstall service
-./signin.sh                                          # when a sign-in expires
+./signin.sh [rivian|tesla]                           # when a sign-in expires
 tail -f logs/solar-charger.log
 ```
 
