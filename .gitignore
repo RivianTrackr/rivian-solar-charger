@@ -1,0 +1,9 @@
+.secrets/
+.venv/
+logs/
+state.json
+status.json
+config.json
+config.json.tmp
+__pycache__/
+*.pyc

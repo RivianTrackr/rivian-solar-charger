@@ -1,0 +1,43 @@
+{
+  "vehicles": [
+    {
+      "id": "PASTE-ID-FROM--list-vehicles",
+      "name": "My Rivian",
+      "enabled": true
+    }
+  ],
+  "home_location": {
+    "latitude": 0.0,
+    "longitude": 0.0
+  },
+  "check_every_s": 60,
+  "watts_per_amp": 250,
+  "min_amps": 8,
+  "max_amps": 48,
+  "margin_w": 300,
+  "amp_step": 2,
+  "min_raise_interval_s": 120,
+  "start_after_checks": 3,
+  "stop_after_checks": 5,
+  "pw_start_percent": 95,
+  "pw_stop_percent": 85,
+  "window_minutes": 40,
+  "rivian_idle_poll_s": 600,
+  "fail_safe_after_s": 900,
+  "backup": {
+    "enabled": true,
+    "start": "00:00",
+    "end": "06:00",
+    "floor_percent": 40,
+    "overshoot_percent": 5,
+    "amps": 32
+  },
+  "weather": {
+    "enabled": true,
+    "sunny_hours": 4,
+    "sunny_start_percent": 70,
+    "refresh_minutes": 60,
+    "charge_when_no_sun": true,
+    "grid_not_powerwalls": true
+  }
+}

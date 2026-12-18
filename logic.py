@@ -1,0 +1,156 @@
+"""Decision logic for solar-surplus charging. Pure functions, no network.
+
+There is one Wall Charger, so the cars are steered together: every car that
+still needs charge gets the same schedule window, and only the one plugged in
+draws power. No plug-in detection is needed.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, time as dtime
+
+
+@dataclass
+class Car:
+    name: str
+    charging: bool          # Rivian says this car is drawing power
+    battery: float          # percent
+    limit: float            # percent
+
+    @property
+    def needs_charge(self) -> bool:
+        return self.battery < self.limit - 0.5
+
+
+@dataclass
+class Reading:
+    solar_w: float          # Tesla solar production
+    load_w: float           # Tesla home load, which includes a charging car
+    pw_level: float         # Powerwall charge, percent
+    cars: list[Car]
+    sun: dict | None = None # weather.summarize(): sun_left_today_h, sun_today_h, sun_tomorrow_h
+
+
+@dataclass
+class State:
+    mode: str = "idle"      # idle | solar | backup
+    amps: int = 0
+    above_count: int = 0    # checks in a row with enough surplus to start
+    below_count: int = 0    # checks in a row with too little surplus to continue
+    last_change: float = 0.0  # epoch seconds of the last amps change
+
+
+@dataclass
+class Decision:
+    mode: str
+    amps: int
+    reason: str
+    targets: list[str] = field(default_factory=list)  # cars that get a charge window
+    surplus_w: float = 0.0
+    state: State = field(default_factory=State)
+
+
+def in_window(now: datetime, start: str, end: str) -> bool:
+    s = dtime.fromisoformat(start)
+    e = dtime.fromisoformat(end)
+    t = now.time()
+    return s <= t < e if s <= e else (t >= s or t < e)
+
+
+def decide(r: Reading, st: State, cfg: dict, now: datetime) -> Decision:
+    wpa = cfg["watts_per_amp"]
+    min_a, max_a = cfg["min_amps"], cfg["max_amps"]
+    ts = now.timestamp()
+    new = State(**vars(st))
+
+    charging = [c for c in r.cars if c.charging]
+    car_w = st.amps * wpa * len(charging) if st.mode != "idle" else 0
+    house_w = max(0.0, r.load_w - car_w)
+    surplus = r.solar_w - house_w - cfg["margin_w"]
+    target = max(0, min(max_a, int(surplus // wpa)))
+
+    # Weather: with plenty of sun still to come, the Powerwalls will fill anyway,
+    # so the car can start sooner.
+    w = cfg.get("weather") or {}
+    use_sun = bool(w.get("enabled") and r.sun)
+    start_lvl, stop_lvl = cfg["pw_start_percent"], cfg["pw_stop_percent"]
+    sunny_now = use_sun and r.sun["sun_left_today_h"] >= w["sunny_hours"]
+    if sunny_now:
+        start_lvl = min(start_lvl, w["sunny_start_percent"])
+        stop_lvl = min(stop_lvl, w["sunny_start_percent"] - 10)
+
+    needy = [c for c in r.cars if c.needs_charge]
+    # Two cars charging at once (a second outlet): only the emptier one keeps going.
+    if len([c for c in needy if c.charging]) > 1:
+        needy = [min((c for c in needy if c.charging), key=lambda c: c.battery)]
+
+    def done(mode, amps, reason, cars=(), reset=False):
+        if reset:
+            new.above_count = new.below_count = 0
+        if amps != st.amps or mode != st.mode:
+            new.last_change = ts
+        new.mode, new.amps = mode, amps
+        return Decision(mode, amps, reason, [c.name for c in cars], surplus, new)
+
+    def level(c):
+        return f"{c.name} {c.battery:.0f}%"
+
+    # 1. Every car at its limit: nothing to do.
+    if not needy:
+        return done("idle", 0, "cars at their limits", reset=True)
+
+    # 2. Overnight backup so no car is left short.
+    # 2. No more sun expected today (before sunrise, or none left this afternoon or evening):
+    #    charge every car to its own limit from the grid or Powerwalls, so it's ready by morning.
+    if use_sun and w.get("charge_when_no_sun", True) and needy:
+        hhmm = now.strftime("%H:%M")
+        rise = r.sun.get("sunrise")
+        dark = bool(rise) and hhmm < rise
+        if dark or r.sun["sun_left_today_h"] < 0.5:
+            b = cfg["backup"]
+            return done("backup", b["amps"],
+                        f"no more sun today, charging {', '.join(map(level, needy))} to the limit",
+                        needy, reset=True)
+
+    # 2b. Without a forecast: the overnight backup tops up a car that's low.
+    b = cfg["backup"]
+    if not use_sun and b["enabled"] and in_window(now, b["start"], b["end"]):
+        floor = b["floor_percent"]
+        low = [c for c in needy if c.battery < floor or (
+            st.mode == "backup" and c.battery < floor + b["overshoot_percent"])]
+        if low:
+            return done("backup", b["amps"],
+                        f"backup: {', '.join(map(level, low))}, floor {floor}%", low, reset=True)
+
+    # 3. Solar surplus, only once the Powerwalls are nearly full.
+    pw_ok = r.pw_level >= start_lvl or (st.mode == "solar" and r.pw_level >= stop_lvl)
+
+    if st.mode == "solar":
+        if not pw_ok:
+            return done("idle", 0, f"Powerwalls fell to {r.pw_level:.0f}%", reset=True)
+        if target < min_a:
+            new.below_count += 1
+            if new.below_count >= cfg["stop_after_checks"]:
+                return done("idle", 0, f"surplus {surplus:.0f} W too low for {cfg['stop_after_checks']} checks",
+                            reset=True)
+            return done("solar", min_a, f"surplus {surplus:.0f} W low, holding {min_a} A ({new.below_count})",
+                        needy)
+        new.below_count = 0
+        amps = st.amps
+        if target < st.amps:
+            amps = target  # drop right away to spare the Powerwalls
+        elif target - st.amps >= cfg["amp_step"] and ts - st.last_change >= cfg["min_raise_interval_s"]:
+            amps = target
+        return done("solar", amps, f"surplus {surplus:.0f} W → {amps} A", needy)
+
+    if pw_ok and target >= min_a:
+        new.above_count += 1
+        if new.above_count >= cfg["start_after_checks"]:
+            new.above_count = 0
+            return done("solar", target, f"start: surplus {surplus:.0f} W, Powerwalls {r.pw_level:.0f}%"
+                        + (", sunny" if sunny_now else ""), needy)
+        return done("idle", 0, f"surplus {surplus:.0f} W, waiting ({new.above_count}/{cfg['start_after_checks']})")
+
+    new.above_count = 0
+    why = f"Powerwalls {r.pw_level:.0f}% of {start_lvl}%" if not pw_ok else f"surplus {surplus:.0f} W"
+    return done("idle", 0, f"idle: {why}")
