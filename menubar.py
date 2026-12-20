@@ -508,7 +508,7 @@ class Controller(NSObject):
 
         menu.addItem_(NSMenuItem.separatorItem())
         for title, action, enabled in (
-                ("Solar Charging Settings…", "openSettings:", reach),
+                ("Settings…", "openSettings:", reach),
                 ("Show Log", "showLog:", reach),
                 ("Restore Original Schedules…", "restore:", reach and not on and not self.busy)):
             it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
