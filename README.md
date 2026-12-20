@@ -37,7 +37,7 @@ cd rivian-solar-charger
 
 `setup.sh` creates a Python environment, signs you in to Rivian and Tesla (passwords stay in the Terminal window and are never saved, only session tokens go in `.secrets/`), adds your cars to `config.json`, and starts the menu bar app.
 
-Then open the menu, choose **Settings…**, and on **Home & Accounts** set your home location (type a city and press Find, or enter latitude and longitude). It's used for the sun forecast. That tab also shows whether Rivian and Tesla are signed in, with buttons to sign in again when a session expires.
+Then open the menu, choose **Settings…**, and on the **Home** tab set your home location (type a city and press Find, or enter latitude and longitude). It's used for the sun forecast. That tab also shows whether Rivian and Tesla are signed in, with buttons to sign in again when a session expires.
 
 Try a read-only check, then turn it on from the menu bar switch:
 
@@ -47,7 +47,7 @@ Try a read-only check, then turn it on from the menu bar switch:
 
 ## Menu bar
 
-The icon is a dimmed sun while off, a sun while it waits, a car with a bolt while charging, and a warning triangle on a problem. The menu shows solar, home, grid and Powerwall power, each car's battery, the sun forecast and today's solar energy. **Settings…** (⌘,) has two tabs. **Charging** covers the levels, amps, cars, weather options and the overnight backup. **Home & Accounts** covers your location and the Rivian and Tesla sign-ins. The service picks up changes at its next check.
+**Settings…** (⌘,) opens a System Settings style window with three tabs. **Charging** has the Powerwall levels, amps and which cars charge from solar. **Sun & Night** has the forecast options and overnight charging. **Home** has your location and the Rivian and Tesla sign-ins. Changes save as you make them, and the service picks them up at its next check.
 
 To watch from a second Mac, clone the repo to the same path there, make sure `ssh yourhost` works with a key, and run:
 
