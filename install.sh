@@ -27,13 +27,39 @@ ask()  {  # ask "Question" default(y/n) -> returns 0 for yes
 pause() { read "?${D}Press Return to continue.${N} " </dev/tty; }
 
 # ---------- uninstall ----------
+# Works from the app folder or straight from GitHub:
+#   /bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/RivianTrackr/rivian-solar-charger/main/install.sh)" - --uninstall
 if [[ $1 == --uninstall ]]; then
-  cd "${0:A:h}"
+  [[ -f "${0:A:h}/solar_charger.py" ]] && DIR="${0:A:h}"
   step "Removing the Rivian solar charger"
-  .venv/bin/python agents.py uninstall service 2>/dev/null || true   # puts each car's own schedule back
-  .venv/bin/python agents.py uninstall menubar 2>/dev/null || true
-  ok "Stopped and removed from login items. Each car has its own charging schedule back."
-  say "Your settings and sign-ins are still in $PWD. Delete that folder to remove everything."
+  U="gui/$(id -u)"
+  # Stopping the service gives each car its own charging schedule back and returns the
+  # Powerwalls to their normal settings. Give it a moment to finish.
+  if launchctl print "$U/local.solar-charger" >/dev/null 2>&1; then
+    launchctl bootout "$U/local.solar-charger" 2>/dev/null || true
+    sleep 8
+    ok "Charging stopped. Each car has its own Rivian schedule back."
+  elif [[ -x "$DIR/.venv/bin/python" && -f "$DIR/.secrets/rivian.json" ]]; then
+    (cd "$DIR" && .venv/bin/python solar_charger.py --restore >/dev/null 2>&1) || true
+    ok "Each car has its own Rivian schedule back."
+  fi
+  for label in local.solar-charger local.solar-charger-menubar local.solar-charger-menubar-remote; do
+    launchctl bootout "$U/$label" 2>/dev/null || true
+    rm -f "$HOME/Library/LaunchAgents/$label.plist"
+  done
+  rm -rf "$HOME/Library/Caches/solar-charger" "$HOME/Library/Application Support/solar-charger" \
+         "$HOME"/Library/Logs/solar-charger-*.log
+  ok "Removed the menu bar icon and login items."
+  if [[ -d $DIR ]]; then
+    if ask "Also delete $DIR, with your settings and sign-ins?" y; then
+      rm -rf "$DIR"
+      ok "Deleted $DIR."
+    else
+      say "Kept $DIR. Delete that folder any time to remove the rest."
+    fi
+  fi
+  say
+  say "If you turned off smart charging in the Rivian app for this, you can turn it back on."
   exit 0
 fi
 

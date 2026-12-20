@@ -49,9 +49,20 @@ Passwords are never saved. Only the session tokens Rivian and Tesla hand back ar
 When it's done, turn off smart charging for home in the Rivian app, then click the sun icon in the menu bar and switch it on.
 
 - **Update:** run the same line again. Your settings and sign-ins are kept.
-- **Remove:** `~/solar-charger/install.sh --uninstall` gives each car its own schedule back and removes the login items.
 
 Prefer git? Clone the repo anywhere and run `./install.sh` inside it.
+
+## Uninstall
+
+Paste this into Terminal:
+
+```bash
+/bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/RivianTrackr/rivian-solar-charger/main/install.sh)" - --uninstall
+```
+
+Or, if you still have the folder: `~/solar-charger/install.sh --uninstall`.
+
+It stops charging and gives each car its own Rivian charging schedule back, puts the Powerwalls back to their normal settings, removes the menu bar icon and login items, and then asks whether to delete the folder with your settings and sign-ins. Afterwards you can turn smart charging back on in the Rivian app.
 
 ## Menu bar
 

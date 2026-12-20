@@ -2,6 +2,12 @@
 
 Everything that's changed, newest first. Versions before 1.0.0 were private builds, before the repo went public.
 
+## 1.7.0 (2026-12-19)
+
+### Added
+- Uninstall section in the README, with a one-line uninstall that works even without the folder.
+- Uninstall stops charging (cars get their own schedules back, Powerwalls their normal settings), removes every login item and cache, and offers to delete the folder with settings and sign-ins.
+
 ## 1.6.0 (2026-12-19)
 
 ### Changed
