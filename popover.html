@@ -148,7 +148,6 @@ function render(v) {
       <div class="v">${esc(t.value)}</div>${t.fun ? `<div class="fun">${esc(t.fun)}</div>` : ''}</div>`).join('')}</div>` : ''}
   <div class="foot">
     <button data-msg="settings" ${v.reachable ? '' : 'disabled'}>${sf('gearshape')}Settings</button>
-    <button data-msg="more" title="More">${sf('ellipsis')}</button>
     <span class="grow"></span>
     <button data-msg="about">About</button>
   </div>`;

@@ -18,10 +18,10 @@ import objc
 from AppKit import (
     NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicationActivationPolicyAccessory,
     NSBitmapImageFileTypePNG, NSBitmapImageRep, NSColor, NSFont, NSImage, NSImageSymbolConfiguration,
-    NSMenu, NSMenuItem, NSPopover, NSStatusBar, NSTextAlignmentCenter, NSVariableStatusItemLength,
+    NSPopover, NSStatusBar, NSTextAlignmentCenter, NSVariableStatusItemLength,
     NSViewController, NSWorkspace,
 )
-from Foundation import NSURL, NSMakePoint, NSMakeRect, NSMakeSize, NSObject, NSTimer
+from Foundation import NSURL, NSMakeRect, NSMakeSize, NSObject, NSTimer
 from PyObjCTools import AppHelper
 from WebKit import WKUserContentController, WKWebView, WKWebViewConfiguration
 
@@ -364,7 +364,7 @@ def view(snap: dict, busy: bool = False, now: datetime | None = None) -> dict:
 
 
 ICON_NAMES = ["sun.max.fill", "bolt.fill", "bolt.slash.fill", "house.fill", "battery.100percent",
-              "battery.75percent", "battery.50percent", "battery.25percent", "gearshape", "ellipsis",
+              "battery.75percent", "battery.50percent", "battery.25percent", "gearshape",
               "power", "wifi.exclamationmark", "exclamationmark.triangle.fill"]
 
 
@@ -523,9 +523,6 @@ class Controller(NSObject):
             h = min(int(msg[7:]), 760)
             self.popover.setContentSize_(NSMakeSize(WIDTH, h))
             return
-        if msg == "more":
-            self.showMore(float(body["x"]), float(body["y"]))
-            return
         self.popover.performClose_(None)
         if msg == "toggle":
             AppHelper.callAfter(self.toggle_, None)
@@ -535,22 +532,6 @@ class Controller(NSObject):
             AppHelper.callAfter(self.about_, None)
         elif msg.startswith("signin:"):
             open_signin(msg[7:])
-
-    @objc.python_method
-    def showMore(self, x, y):
-        reach, on = self.snap["reachable"], self.snap["on"]
-        m = NSMenu.alloc().init()
-        m.setAutoenablesItems_(False)
-        for title, action, enabled in (
-                ("Show Log", "showLog:", reach),
-                ("Restore Original Schedules…", "restore:", reach and not on and not self.busy)):
-            it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, "")
-            it.setTarget_(self)
-            it.setEnabled_(enabled)
-            m.addItem_(it)
-        if not self.web.isFlipped():
-            y = self.web.bounds().size.height - y
-        m.popUpMenuPositioningItem_atLocation_inView_(None, NSMakePoint(x, y + 4), self.web)
 
     # actions
     def toggle_(self, _):
@@ -593,7 +574,9 @@ class Controller(NSObject):
     @objc.python_method
     def showSettings(self):
         self.settings = SettingsWindow.alloc().initWithConfig_onSave_extras_(
-            dict(CFG), save_config, {"accounts": account_status(self.snap), "on_signin": open_signin})
+            dict(CFG), save_config, {"accounts": account_status(self.snap), "on_signin": open_signin,
+                                     "service_on": self.snap["on"], "on_log": lambda: self.showLog_(None),
+                                     "on_restore": lambda: self.restore_(None)})
         self.settings.show()
 
     def about_(self, _):

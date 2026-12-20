@@ -242,7 +242,8 @@ def page(sections: list, error: NSTextField) -> NSView:
 class SettingsWindow(NSObject):
     """Shows config.json as a settings window. Every change is saved through
     on_save(new_cfg) -> error string or None, which may be slow (SSH), so it runs off the main thread.
-    extras: {"accounts": {"rivian": text, "tesla": text}, "on_signin": fn(kind)}"""
+    extras: {"accounts": {"rivian": text, "tesla": text}, "on_signin": fn(kind),
+             "service_on": bool, "on_log": fn(), "on_restore": fn()}"""
 
     def initWithConfig_onSave_extras_(self, cfg, on_save, extras):
         self = objc.super(SettingsWindow, self).init()
@@ -361,6 +362,8 @@ class SettingsWindow(NSObject):
         lookup = NSStackView.stackViewWithViews_([self.place, find])
         lookup.setSpacing_(6)
         self.place_note = footnote("Used for the sun forecast. Two decimals are enough.")
+        restore = NSButton.buttonWithTitle_target_action_("Restore…", self, "restoreSchedules:")
+        restore.setEnabled_(not self.extras.get("service_on"))
         accounts = self.extras.get("accounts") or {}
         acct_rows = []
         for kind, name in (("rivian", "Rivian"), ("tesla", "Tesla")):
@@ -379,6 +382,14 @@ class SettingsWindow(NSObject):
             ("Accounts", acct_rows,
              "Signing in opens a Terminal window on the Mac that runs the service, so your password "
              "never goes through this app. Signing in to Rivian also adds your cars."),
+            ("Troubleshooting", [
+                row("Activity log", NSButton.buttonWithTitle_target_action_("Show Log", self, "showLog:"),
+                    "Every check, minute by minute, and what it did."),
+                row("Original schedules", restore,
+                    "Puts back the charging schedules your cars had before. Turn Solar Charger off first."
+                    if self.extras.get("service_on") else
+                    "Puts back the charging schedules your cars had before."),
+            ], None),
         ], err())
 
         self.pages = {"charging": charging, "sun": sun, "home": home}
@@ -548,6 +559,12 @@ class SettingsWindow(NSObject):
         where = ", ".join(x for x in (hit.get("name"), hit.get("admin1"), hit.get("country_code")) if x)
         self.place_note.setStringValue_(f"Using {where}.")
         self.changed()
+
+    def showLog_(self, _):
+        (self.extras.get("on_log") or (lambda: None))()
+
+    def restoreSchedules_(self, _):
+        (self.extras.get("on_restore") or (lambda: None))()
 
     def signInRivian_(self, _):
         (self.extras.get("on_signin") or (lambda k: None))("rivian")
