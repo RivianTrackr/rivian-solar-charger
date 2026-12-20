@@ -2,31 +2,21 @@
 
 New features get a minor version (1.2.0). Fixes and polish get a patch version (1.2.1). Versions before 1.0.0 were private builds, before the repo went public.
 
-## 1.3.2 (2026-12-19)
-- Uninstall section in the README, with a one-line uninstall that works even without the folder. It stops charging, gives each car its own schedule back, returns the Powerwalls to their normal settings, removes the login items and caches, and offers to delete the folder.
-
-## 1.3.1 (2026-12-19)
-- The menu matches Control Center menus like Bluetooth: a bold title with a blue switch, each car as a row with a round icon (blue while charging) and a battery glyph, and shortcut glyphs (⌘, for Settings, ⌘L for the log).
-- No Quit item. The switch is the on/off, and quitting only hid the icon until the next login.
-
-## 1.3.0 (2026-12-19)
-- **One-line installer.** `install.sh` walks through setup in plain language: downloads the app, sets up Python (fetching one with uv if needed, no admin password), signs in to Rivian and Tesla, looks up your home from a city or ZIP code, starts the menu bar app, and runs a read-only check. Running it again updates the app and keeps your settings. It replaces `setup.sh`.
-- `--set-home PLACE` looks up a city or ZIP code and saves it as home.
-- `signin.sh` exits with an error when a sign-in doesn't finish, and installing a login item retries briefly if the old one hasn't stopped yet.
-
 ## 1.2.0 (2026-12-19)
-- **Settings redesigned in the System Settings style:** toolbar tabs (Charging, Sun & Night, Home), grouped rows with the label on the left and the control on the right, and switches.
-- Changes save as you make them. A setting that doesn't add up shows a red note and isn't saved until it's fixed.
-- Plain-language labels with a line of help under each setting, amps shown in kW too, and options dimmed while the one they depend on is off. The overnight top-up says when it isn't used.
 
-## 1.1.2 (2026-12-19)
-- Charging pauses during a grid outage, so the Powerwalls are kept for the house, and resumes when the grid is back.
-- After a grid charge the Powerwalls go back to `powerwalls_normally` in `config.json` (Self-Powered, grid charging on) instead of a reading taken just before. Tesla's cloud is slow to show its own changes, and a stale reading could have left them in Backup-only.
+### New
+- **One-line installer.** `install.sh` walks through setup in plain language: downloads the app, sets up Python (fetching one with uv if needed, no admin password), signs in to Rivian and Tesla, looks up your home from a city or ZIP code, starts the menu bar app, and runs a read-only check. Running it again updates the app and keeps your settings. It replaces `setup.sh`.
+- **One-line uninstall** that works even without the folder. It stops charging, gives each car its own schedule back, returns the Powerwalls to their normal settings, removes the login items and caches, and offers to delete the folder.
+- **Settings redesigned in the System Settings style:** toolbar tabs (Charging, Sun & Night, Home), grouped rows with the label on the left and the control on the right, and switches. Changes save as you make them, and a setting that doesn't add up shows a red note and isn't saved until it's fixed. Plain-language labels with a line of help under each setting, amps shown in kW too, and options dimmed while the one they depend on is off.
+- **Menu in the Control Center style,** like Bluetooth: a bold title with a blue switch, each car as a row with a round icon (blue while charging) and a battery glyph, and shortcut glyphs (⌘, for Settings, ⌘L for the log). No Quit item, since the switch is the on/off.
+- **Grid outages:** charging pauses so the Powerwalls are kept for the house, and resumes when the grid is back.
+
+### Fixed
+- While a car charges from the grid, the Powerwalls now switch to Backup-only with grid charging off, then back. Raising the backup reserve wasn't enough: Tesla caps it at 80%, and a Powerwall 3 kept discharging below it.
+- After a grid charge the Powerwalls go back to `powerwalls_normally` in `config.json` (Self-Powered, grid charging on) instead of a reading taken just before, which Tesla's cloud can leave stale.
 - A schedule changed in the Rivian app while the service was off is saved as the car's new original on the next start.
 - The launchd error log no longer keeps a second, never-rotated copy of the log.
-
-## 1.1.1 (2026-12-19)
-- While a car charges from the grid, the Powerwalls now switch to Backup-only with grid charging off, then back. Raising the backup reserve wasn't enough: Tesla caps it at 80%, and a Powerwall 3 kept discharging below it.
+- `signin.sh` exits with an error when a sign-in doesn't finish, and installing a login item retries briefly if the old one hasn't stopped yet.
 
 ## 1.1.0 (2026-12-18)
 - **Home & Accounts in Settings:** your home location with a city lookup, and Rivian and Tesla sign-in status with Sign In buttons. They open a Terminal window on the Mac running the service, so passwords never pass through the app.
