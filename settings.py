@@ -140,19 +140,41 @@ def footnote(text: str) -> NSTextField:
     return t
 
 
+def hint(text: str) -> NSTextField:
+    """Help line under a row's label."""
+    t = footnote(text)
+    t.setPreferredMaxLayoutWidth_(290)
+    return t
+
+
+def kw(amps: int) -> str:
+    return f"{amps} A is about {amps * 240 / 1000:.1f} kW."
+
+
 # ---------- layout ----------
 
-def row(title: str, control: NSView) -> NSView:
-    """One line of a group: the label on the left, the control on the right."""
+def row(title: str, control: NSView, help: str | NSTextField | None = None) -> NSView:
+    """One line of a group: the label (with optional help below it) on the left, the control
+    on the right."""
     name = label(title)
+    if help is not None:
+        h = help if isinstance(help, NSTextField) else hint(help)
+        name = NSStackView.stackViewWithViews_([name, h])
+        name.setOrientation_(NSUserInterfaceLayoutOrientationVertical)
+        name.setAlignment_(1)  # leading
+        name.setSpacing_(2)
     spacer = NSView.alloc().init()
     spacer.setContentHuggingPriority_forOrientation_(1, 0)  # takes the slack, so the control sits right
     for v in (name, control):
         v.setContentHuggingPriority_forOrientation_(750, 0)
     r = NSStackView.stackViewWithViews_([name, spacer, control])
     r.setDistribution_(0)  # fill
-    r.setEdgeInsets_(NSEdgeInsetsMake(7, 12, 7, 12))
+    pad = 10 if help is not None else 7
+    r.setEdgeInsets_(NSEdgeInsetsMake(pad, 12, pad, 12))
     r.heightAnchor().constraintGreaterThanOrEqualToConstant_(40).setActive_(True)
+    for v in (name, control):  # keep the padding even when the help text wraps
+        v.topAnchor().constraintGreaterThanOrEqualToAnchor_constant_(r.topAnchor(), pad).setActive_(True)
+        r.bottomAnchor().constraintGreaterThanOrEqualToAnchor_constant_(v.bottomAnchor(), pad).setActive_(True)
     return r
 
 
@@ -260,17 +282,24 @@ class SettingsWindow(NSObject):
         self.margin = num(self.cfg["margin_w"], 0, 3000, 100, "W")
         self.min_a = num(self.cfg["min_amps"], 8, 48, 1, "A")
         self.max_a = num(self.cfg["max_amps"], 8, 48, 1, "A")
+        self.min_kw, self.max_kw = hint(""), hint("")
         self.cars = [sw(v.get("enabled", True)) for v in self.cfg["vehicles"]]
         car_rows = [row(v["name"], s) for v, s in zip(self.cfg["vehicles"], self.cars)] or \
-            [row("No cars yet", label("Sign in to Rivian under Home", True))]
+            [row("No cars yet", label("Sign in to Rivian on the Home tab", True))]
         charging = page([
-            ("When to charge", [row("Start when the Powerwalls reach", self.pw_start.view),
-                                row("Stop when they fall below", self.pw_stop.view),
-                                row("Keep for the house", self.margin.view)],
-             "The car gets the solar left over after the house and this amount."),
-            ("Charging speed", [row("Lowest", self.min_a.view), row("Highest", self.max_a.view)],
-             "Rivian accepts 8 to 48 A."),
-            ("Charge from solar", car_rows, "A car that's off keeps its own Rivian schedule."),
+            ("When to charge from solar", [
+                row("Start when the Powerwalls reach", self.pw_start.view,
+                    "The house comes first. A car only gets solar once the Powerwalls are this full."),
+                row("Stop when they fall below", self.pw_stop.view,
+                    "Pauses the car if the Powerwalls start draining while it charges."),
+                row("Keep for the house", self.margin.view,
+                    "Solar held back so small changes in home use don't come from the Powerwalls.")],
+             None),
+            ("Charging speed from solar", [row("Lowest", self.min_a.view, self.min_kw),
+                                          row("Highest", self.max_a.view, self.max_kw)],
+             "The car's speed follows the extra solar, between these two. With less extra solar "
+             "than the lowest speed needs, the car waits."),
+            ("Cars to charge", car_rows, "A car that's off keeps its own Rivian schedule."),
         ], err())
 
         # Sun & Night
@@ -286,22 +315,32 @@ class SettingsWindow(NSObject):
             p.setTarget_(self)
             p.setAction_("changed:")
         self.b_amps = num(b["amps"], 8, 48, 1, "A")
+        self.b_kw = hint("")
         times = NSStackView.stackViewWithViews_([self.b_start, label("to", True), self.b_end])
         times.setSpacing_(6)
         sun = page([
-            ("Sun forecast", [row("Use the sun forecast", self.wx_on),
-                              row("On a sunny day, start at", self.wx_start.view),
-                              row("Charge to the limit once the sun is done", self.wx_full),
-                              row("Use the grid for it, not the Powerwalls", self.wx_grid)],
-             f"Sunny means {w['sunny_hours']} or more hours of sun still to come. After the sun is done, "
-             "and until sunrise, each car charges to its own limit. While it does, the Powerwalls "
-             "switch to Backup-only with grid charging off, then back."),
-            ("Overnight", [row("Charging speed", self.b_amps.view),
-                           row("Top up a low car overnight", self.backup_on),
-                           row("If a car is below", self.floor.view),
-                           row("Between", times)],
-             "The speed is used for every charge after the sun is done. The top-up is only "
-             "used when the sun forecast is off."),
+            ("Sun forecast", [
+                row("Use the sun forecast", self.wx_on,
+                    "Checks how much sun is still coming today at your home location."),
+                row("Sunny-day start", self.wx_start.view,
+                    f"With {w['sunny_hours']} or more hours of sun still to come, a car starts "
+                    "charging when the Powerwalls reach this level instead, since the sun "
+                    "will still fill them.")],
+             None),
+            ("After sunset", [
+                row("Charge to the limit after sunset", self.wx_full,
+                    "Once no more sun is expected today, each car charges to its own limit "
+                    "before morning."),
+                row("Charge from the grid, not the Powerwalls", self.wx_grid,
+                    "While a car charges, the Powerwalls switch to Backup-only with grid charging "
+                    "off, then back."),
+                row("Charging speed", self.b_amps.view, self.b_kw)],
+             "Needs the sun forecast."),
+            ("Overnight top-up", [
+                row("Top up a low car", self.backup_on),
+                row("If a car is below", self.floor.view),
+                row("Between", times)],
+             "For when the sun forecast is off. Uses the charging speed above."),
         ], err())
 
         # Home
@@ -414,13 +453,20 @@ class SettingsWindow(NSObject):
     @objc.python_method
     def update_enabled(self):
         wx = bool(self.wx_on.state())
+        full = wx and bool(self.wx_full.state())
         self.wx_start.setEnabled(wx)
         self.wx_full.setEnabled_(wx)
-        self.wx_grid.setEnabled_(wx and bool(self.wx_full.state()))
-        bk = bool(self.backup_on.state())
+        self.wx_grid.setEnabled_(full)
+        top_up = not wx
+        self.backup_on.setEnabled_(top_up)
+        bk = top_up and bool(self.backup_on.state())
         self.floor.setEnabled(bk)
         self.b_start.setEnabled_(bk)
         self.b_end.setEnabled_(bk)
+        self.b_amps.setEnabled(full or bk)
+        self.min_kw.setStringValue_(kw(self.min_a.value()))
+        self.max_kw.setStringValue_(kw(self.max_a.value()))
+        self.b_kw.setStringValue_(kw(self.b_amps.value()))
 
     @objc.python_method
     def collect(self) -> dict:

@@ -8,6 +8,7 @@ Everything that's changed, newest first. Versions before 1.0.0 were private buil
 - Settings looks like System Settings: toolbar tabs (Charging, Sun & Night, Home), grouped rounded sections with labels on the left and controls on the right, and switches instead of checkboxes.
 - Changes save as you make them. There's no Save button. A setting that doesn't make sense, like a stop level above the start level, shows a note in red and isn't saved until it's fixed.
 - Options that depend on another one are dimmed while that one is off.
+- Plain-language labels with a line of help under each setting, and amps shown in kW too. Sun & Night is split into Sun forecast, After sunset and Overnight top-up, and the after-sunset charging speed now sits with the options that use it.
 
 ## 1.3.0 (2026-12-19)
 
