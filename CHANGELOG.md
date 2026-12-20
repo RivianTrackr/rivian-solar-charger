@@ -9,6 +9,7 @@ New features get a minor version (1.2.0). Fixes and polish get a patch version (
 - **One-line uninstall** that works even without the folder. It stops charging, gives each car its own schedule back, returns the Powerwalls to their normal settings, removes the login items and caches, and offers to delete the folder.
 - **Settings redesigned in the System Settings style:** toolbar tabs (Charging, Sun & Night, Home), grouped rows with the label on the left and the control on the right, and switches. Changes save as you make them, and a setting that doesn't add up shows a red note and isn't saved until it's fixed. Plain-language labels with a line of help under each setting, amps shown in kW too, and options dimmed while the one they depend on is off.
 - **Menu in the Control Center style,** like Bluetooth: a bold title with a blue switch, each car as a row with a round icon (blue while charging) and a battery glyph, a Settings… item, and shortcut glyphs (⌘, for Settings, ⌘L for the log). No Quit item, since the switch is the on/off.
+- **About window** (About Solar Charging in the menu) with the version and links to [RivianTrackr.com](https://riviantrackr.com) and the source.
 - **Grid outages:** charging pauses so the Powerwalls are kept for the house, and resumes when the grid is back.
 
 ### Fixed

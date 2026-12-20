@@ -1,5 +1,7 @@
 # Rivian solar charger
 
+By [RivianTrackr](https://riviantrackr.com).
+
 Charge your Rivian from extra Tesla solar, and have it full by morning anyway.
 
 A small service for a Mac at home. Every minute it reads your solar, home use and Powerwall level from Tesla, and your cars' battery from Rivian. It then steers charging through the cars' own **charging schedules**, so it needs no phone key or Bluetooth, and nothing is installed in the car or the charger.

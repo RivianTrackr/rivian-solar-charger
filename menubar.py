@@ -26,6 +26,7 @@ from Foundation import NSURL, NSObject, NSTimer
 from PyObjCTools import AppHelper
 
 from settings import SettingsWindow
+from version import __version__
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LABEL = "local.solar-charger"  # agents.SERVICE
@@ -516,6 +517,10 @@ class Controller(NSObject):
             it.setTarget_(self)
             it.setEnabled_(enabled)
             menu.addItem_(it)
+        menu.addItem_(NSMenuItem.separatorItem())
+        about = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("About Solar Charging", "about:", "")
+        about.setTarget_(self)
+        menu.addItem_(about)
 
     def switchFlipped_(self, sender):
         # Close the menu first, then ask; the switch snaps back if the answer is Cancel.
@@ -571,6 +576,49 @@ class Controller(NSObject):
         self.settings = SettingsWindow.alloc().initWithConfig_onSave_extras_(
             dict(CFG), save_config, {"accounts": account_status(self.snap), "on_signin": open_signin})
         self.settings.show()
+
+    def about_(self, _):
+        from AppKit import (NSAttributedString, NSFontAttributeName, NSForegroundColorAttributeName,
+                            NSLinkAttributeName, NSMutableAttributedString, NSMutableParagraphStyle,
+                            NSParagraphStyleAttributeName)
+        style = NSMutableParagraphStyle.alloc().init()
+        style.setAlignment_(NSTextAlignmentCenter)
+        style.setParagraphSpacing_(6)
+        base = {NSFontAttributeName: NSFont.systemFontOfSize_(11),
+                NSForegroundColorAttributeName: NSColor.labelColor(),
+                NSParagraphStyleAttributeName: style}
+        credits = NSMutableAttributedString.alloc().init()
+
+        def add(t, link=None, muted=False):
+            attrs = dict(base)
+            if muted:
+                attrs[NSForegroundColorAttributeName] = NSColor.secondaryLabelColor()
+            if link:
+                attrs[NSLinkAttributeName] = NSURL.URLWithString_(link)
+            credits.appendAttributedString_(NSAttributedString.alloc().initWithString_attributes_(t, attrs))
+        add("Charges your Rivian from extra Tesla solar, and fills it up after sunset "
+            "when the sun won't.\n")
+        add("Made by ")
+        add("RivianTrackr", "https://riviantrackr.com")
+        add(", news and guides for Rivian owners.\n")
+        add("riviantrackr.com", "https://riviantrackr.com")
+        add("  ·  ")
+        add("Source on GitHub", "https://github.com/RivianTrackr/rivian-solar-charger")
+        add("\n")
+        add("Unofficial. Not affiliated with Rivian or Tesla.", muted=True)
+
+        icon = NSImage.imageWithSystemSymbolName_accessibilityDescription_("sun.max.fill", "Solar Charging")
+        if icon is not None:
+            cfg = NSImageSymbolConfiguration.configurationWithPointSize_weight_(64, 0.0)
+            pal = NSImageSymbolConfiguration.configurationWithPaletteColors_([NSColor.systemOrangeColor()])
+            icon = icon.imageWithSymbolConfiguration_(cfg.configurationByApplyingConfiguration_(pal))
+        opts = {"ApplicationName": "Solar Charging", "ApplicationVersion": __version__, "Version": "",
+                "Copyright": "© 2026 RivianTrackr. MIT License.", "Credits": credits}
+        if icon is not None:
+            opts["ApplicationIcon"] = icon
+        app = NSApplication.sharedApplication()
+        app.activateIgnoringOtherApps_(True)
+        app.orderFrontStandardAboutPanelWithOptions_(opts)
 
     def showLog_(self, _):
         if not REMOTE:
