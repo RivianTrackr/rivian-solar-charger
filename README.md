@@ -84,6 +84,10 @@ Tests: `.venv/bin/python -m unittest discover -s tests`
 - [Open-Meteo](https://open-meteo.com) for the sun forecast
 - [PyObjC](https://pyobjc.readthedocs.io) for the menu bar app
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 MIT

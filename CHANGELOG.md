@@ -1,0 +1,95 @@
+# Changelog
+
+Everything that's changed, newest first. Versions before 1.0.0 were private builds, before the repo went public.
+
+## 1.2.0 (2026-12-19)
+
+### Changed
+- While a car charges from the grid, the Powerwalls now switch to Backup-only mode with grid charging off, and go back to Self-Powered with grid charging on once the car is done. Before, the service raised the backup reserve to the current level, but Tesla caps the reserve at 80% and a Powerwall 3 kept discharging below it anyway. Backup-only alone refilled the Powerwalls from the grid, so grid charging is switched off for the same window.
+- The Settings note describes the new hold.
+
+## 1.1.0 (2026-12-18)
+
+### Added
+- Settings has two tabs, **Charging** and **Home & Accounts**.
+- Home location in Settings, with a city lookup (Open-Meteo geocoding), for the sun forecast.
+- Rivian and Tesla sign-in status in Settings, with **Sign In…** buttons that open a Terminal window on the Mac running the service, over SSH when the menu is remote. Passwords never pass through the app.
+- `signin.sh rivian` or `signin.sh tesla` signs in to one account at a time.
+- Signing in to Rivian adds your cars to `config.json`, keeping the names and on/off settings of cars already there (`--add-vehicles`).
+
+### Changed
+- Saving Settings keeps any cars a sign-in added while the window was open.
+
+## 1.0.0 (2026-12-18)
+
+First public release.
+
+### Added
+- `config.example.json` as the template. `config.json` holds your own settings and is never committed.
+- `setup.sh` for one-step setup: Python environment, sign-ins, config, and the menu bar app.
+- `agents.py` installs and removes the background service and the menu bar app (`install|uninstall service|menubar [--remote HOST]`).
+- `--list-vehicles` prints the vehicle ids on your Rivian account.
+- README for new users, an unofficial-use disclaimer, and the MIT license.
+
+### Changed
+- Generic launch agent names (`local.solar-charger`, `local.solar-charger-menubar`, `local.solar-charger-menubar-remote`).
+- Messages and the menu name cars and hosts from your config instead of hard-coded names.
+
+## 0.6.0 (2026-12-18)
+
+### Fixed
+- A car kept charging at 8 A after the service was turned off. A car keeps the amperage of the last enabled schedule it received, and the wait window was sent at the lowest amps. The wait window now uses the highest amps.
+- Restoring a car's schedules first sends an all-day window at its saved amps, so the amps reset for every car. If all its saved schedules were switched off, restore stops there.
+- Restore tries simpler versions of the saved schedules when Rivian rejects the full list.
+
+### Changed
+- Shorter menu lines for the forecast and grid charging, so they don't get cut off.
+
+## 0.5.0 (2026-12-18)
+
+### Added
+- Once no more sun is expected today, and until sunrise, every car charges to its own limit, so it's charged by morning.
+- Grid charging holds the Powerwalls so they stay out of it (replaced in 1.2.0).
+- Settings options: "Charge to the limit once the sun is done" and "Use the grid for it, not the Powerwalls".
+
+### Changed
+- The overnight backup floor applies only when the sun forecast is off.
+
+## 0.4.0 (2026-12-18)
+
+### Added
+- Sun forecast from Open-Meteo (free, no key). On a sunny day, with 4 or more hours of sun still to come, charging starts at a lower Powerwall level (70% by default).
+- Forecast line in the menu: hours of sun left today, or expected tomorrow.
+- Mac notifications when a Rivian or Tesla sign-in expires, or Tesla data is missing for over 15 minutes.
+- Daily "From the sun today" and "Backup from the grid today" totals in the menu.
+
+### Changed
+- The Powerwall level is shown on the Tesla app's scale, which hides a 5% reserve.
+- Amps in Settings are limited to Rivian's 8 to 48 A.
+
+## 0.3.0 (2026-12-18)
+
+### Added
+- Settings window: start and stop levels, house allowance, amps, which cars to charge, and the overnight backup.
+- The service reloads its config every check, so Settings changes apply within a minute.
+- A car can be left out, for example to keep it on Rivian's own clean-energy charging.
+
+### Fixed
+- The battery bar no longer turns blue on hover. It's now hand-drawn.
+
+## 0.2.0 (2026-12-18)
+
+### Added
+- Native macOS menu bar app with SF Symbols: on/off switch, solar, home, grid and Powerwall power, each car's battery, and what the service is doing.
+- Remote mode: the same menu on a second Mac over SSH.
+- Two cars on one Wall Charger. Every car below its limit gets the same schedule window, and if two draw at once only the emptier one keeps it.
+
+## 0.1.0 (2026-12-18)
+
+### Added
+- The service: every minute it reads solar, home use and Powerwall level from Tesla, and each car's battery from Rivian, then steers charging through the car's own charging schedules. No phone key, Bluetooth, or hardware needed.
+- Charges at `surplus ÷ 250 W` amps once the Powerwalls reach 95%. Amps drop right away and rise at most every 2 minutes. Charging stops after 5 low checks or below 85%.
+- A 1-minute wait window 2 hours ahead keeps a plugged-in car from starting on its own.
+- Each car's original schedules are saved on the first run and put back on stop, on a sign-in problem, or after 15 minutes without Tesla data.
+- Overnight backup for a low car.
+- `--dry-run`, `--once` and `--restore`, plus `signin.sh` for Rivian (with text code) and Tesla.
