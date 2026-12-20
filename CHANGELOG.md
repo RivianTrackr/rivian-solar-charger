@@ -2,6 +2,17 @@
 
 Everything that's changed, newest first. Versions before 1.0.0 were private builds, before the repo went public.
 
+## 1.3.0 (2026-12-19)
+
+### Added
+- Grid outages: when Tesla reports the grid down, car charging pauses so the Powerwalls are kept for the house, and resumes once the grid is back.
+- A schedule changed in the Rivian app while the service was off is saved as the car's new original the next time the service starts.
+- `powerwalls_normally` in `config.json`: the Powerwall mode and grid-charging setting to go back to after a grid charge (Self-Powered, grid charging on by default).
+
+### Fixed
+- After a grid charge the Powerwalls go back to `powerwalls_normally` instead of a reading taken right before the hold. Tesla's cloud is slow to show its own changes, and a stale reading could have left them in Backup-only.
+- The launchd error log no longer keeps a second, never-rotated copy of the log.
+
 ## 1.2.0 (2026-12-19)
 
 ### Changed

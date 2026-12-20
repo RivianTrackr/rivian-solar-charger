@@ -23,11 +23,12 @@ import logging
 import logging.handlers
 import os
 import signal
+import sys
 import time
 from datetime import datetime
 
 import weather
-from logic import Car, Reading, State, decide, in_window
+from logic import Car, Decision, Reading, State, decide, in_window
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SECRETS = os.path.join(HERE, ".secrets")
@@ -57,10 +58,11 @@ def setup_logging() -> None:
     fh = logging.handlers.RotatingFileHandler(
         os.path.join(HERE, "logs", "solar-charger.log"), maxBytes=2_000_000, backupCount=5)
     fh.setFormatter(fmt)
-    sh = logging.StreamHandler()
-    sh.setFormatter(fmt)
     log.addHandler(fh)
-    log.addHandler(sh)
+    if sys.stderr.isatty():  # under launchd stderr is a file that never rotates
+        sh = logging.StreamHandler()
+        sh.setFormatter(fmt)
+        log.addHandler(sh)
     log.setLevel(logging.INFO)
     logging.getLogger("pypowerwall").setLevel(logging.WARNING)
 
@@ -85,6 +87,7 @@ class Charger:
         self.fallen_back = False
         self.original: dict[str, list] = {}
         self.today = {"day": "", "solar_kwh": 0.0, "grid_kwh": 0.0}
+        self.restored: dict[str, list] = {}           # per car id: what the last restore left on the car
         self.tally_at = 0.0
         self.sun: dict | None = None
         self.sun_data: dict | None = None   # raw forecast, re-summarized every check
@@ -120,13 +123,14 @@ class Charger:
                 w = d.get("written") or {}
                 self.written = w if all(isinstance(v, dict) for v in w.values()) else {}
                 self.today.update(d.get("today") or {})
+                self.restored = d.get("restored") or {}
             except Exception as e:  # a bad state file should never stop the service
                 log.warning("ignoring state.json: %s", e)
 
     def save_state(self) -> None:
         if not self.dry:
             write_private(STATE_FILE, {"state": vars(self.state), "written": self.written,
-                                        "today": self.today})
+                                        "today": self.today, "restored": self.restored})
 
     def write_status(self, **kw) -> None:
         """Latest check, for the menu bar app. Written in dry runs too."""
@@ -144,15 +148,24 @@ class Charger:
     async def ensure_backups(self) -> None:
         for v in self.vehicles:
             path = backup_file(v["id"])
-            if os.path.exists(path):
+            have = os.path.exists(path)
+            if have:
                 self.original[v["id"]] = json.load(open(path))
+            # After a clean stop the car holds what the restore sent. If it holds something else
+            # now, the schedule was changed in the Rivian app, so save that one instead.
+            left = self.restored.get(v["id"])
+            if have and (left is None or (self.written.get(v["id"]) or {}).get("kind") not in (None, "original")):
                 continue
             data = await (await self.rivian.get_charging_schedules(v["id"])).json()
             orig = data["data"]["getVehicle"]["chargingSchedules"]
+            if have and sched_key(orig) == sched_key(left):
+                continue
             self.original[v["id"]] = orig
+            self.restored.pop(v["id"], None)
             if not self.dry:
                 write_private(path, orig)
-            log.info("backed up %s's original schedule: %s", v["name"], json.dumps(orig))
+            log.info("%s %s's schedule: %s", "saved the changed" if have else "backed up",
+                     v["name"], json.dumps(orig))
 
     def home(self, vid: str) -> dict:
         # An original schedule can be empty once smart charging is off, so config is the default.
@@ -179,11 +192,14 @@ class Charger:
         # When every saved schedule is switched off ("charge any time"), that window is the
         # same thing and the restore ends there.
         amps = max((e.get("amperage") or 0 for e in orig), default=0) or self.cfg["max_amps"]
-        reset = await self.send(v, self.window(v["id"], 0, 1440, amps), f"{why}, reset to {amps} A")
+        reset_to = self.window(v["id"], 0, 1440, amps)
+        reset = await self.send(v, reset_to, f"{why}, reset to {amps} A")
         if reset and orig and not any(e.get("enabled") for e in orig):
+            self.restored[v["id"]] = reset_to
             return True
         for i, sched in enumerate(original_variants(orig)):
             if await self.send(v, sched, why if i == 0 else f"{why}, simpler version {i}"):
+                self.restored[v["id"]] = sched
                 return True
         return False
 
@@ -251,6 +267,7 @@ class Charger:
         try:
             p = await asyncio.to_thread(self.pw.power)
             pw_level = await asyncio.to_thread(self.pw.level, True)  # Tesla app scale (hides the 5% reserve)
+            grid = await asyncio.to_thread(self.pw.grid_status, "string")  # UP, DOWN or SYNCING
             if p is None or pw_level is None:
                 raise RuntimeError("Tesla returned no data")
             self.tesla_ok_at = time.time()
@@ -288,15 +305,19 @@ class Charger:
         await self.refresh_sun()
         r = Reading(solar_w=p["solar"], load_w=p["load"], pw_level=pw_level, cars=cars, sun=self.sun)
         d = decide(r, self.state, self.cfg, now)
+        if grid and grid != "UP":
+            # Outage: the Powerwalls run the house, so no car charging until the grid is back.
+            d = Decision("idle", 0, f"grid {grid.lower()}, charging paused until it's back",
+                         surplus_w=d.surplus_w, state=State())
         car_txt = ", ".join(f"{c.name} {c.battery:.0f}%{' charging' if c.charging else ''}" for c in cars)
         log.info("solar %5.0f W | home %5.0f W | grid %+6.0f W | PW %5.1f%% | %s | %s",
                  p["solar"], p["load"], p["site"], pw_level, car_txt, d.reason)
         if await self.apply(d.mode, d.amps, d.targets, now):
             self.state = d.state
-        hold = (d.mode == "backup" and any(c.charging for c in cars)
+        hold = (grid in (None, "UP") and d.mode == "backup" and any(c.charging for c in cars)
                 and (self.cfg.get("weather") or {}).get("grid_not_powerwalls", True))
         try:
-            await self.hold_powerwalls(hold, pw_level)
+            await self.hold_powerwalls(hold)
         except Exception as e:
             log.warning("Powerwall reserve change failed: %s", e)
         self.fallen_back = False
@@ -338,56 +359,42 @@ class Charger:
         return all_ok
 
     # ---------- Powerwall hold ----------
-    async def hold_powerwalls(self, want: bool, pw_level: float | None = None) -> None:
-        """While a car charges from the grid, keep the Powerwalls out of it: switch them to
-        Backup-only mode (they don't discharge while the grid is up) with grid charging off
-        (so they don't refill from the grid), and put both back afterwards.
-        A raised backup reserve isn't enough: a Powerwall 3 was seen discharging below it.
-        Holds saved by older versions may also carry a reserve to put back."""
+    async def hold_powerwalls(self, want: bool) -> None:
+        """While a car charges from the grid, keep the Powerwalls out of it: Backup-only mode
+        (no discharging while the grid is up) with grid charging off (no refilling from the
+        grid). Afterwards they go back to the settings in config "powerwalls_normally", not to
+        a fresh reading, because Tesla's cloud is slow to show a change it just made.
+        A raised backup reserve alone isn't enough: a Powerwall 3 discharged below it."""
         held = None
         if os.path.exists(PW_HOLD_FILE):
             try:
                 held = json.load(open(PW_HOLD_FILE))
             except ValueError:
-                held = None
-        if want and pw_level is not None and (not held or "mode" not in held):
+                held = {}
+        if want and not (held and held.get("v") == 2):
             if self.dry:
                 log.info("DRY RUN, would hold the Powerwalls in Backup-only mode")
                 return
-            held = dict(held or {})
-            mode = await asyncio.to_thread(self.pw.get_mode, True)
-            if mode and mode != "backup":
-                res = await asyncio.to_thread(self.pw.set_mode, "backup")
-                log.info("holding the Powerwalls: mode %s -> backup (%s)", mode, json.dumps(res)[:200])
-                if res is None:
-                    return
-            held["mode"] = mode or "self_consumption"
-            write_private(PW_HOLD_FILE, held)
-            # Backup-only mode refills the Powerwalls from the grid; keep that for the sun.
-            gc = await asyncio.to_thread(self.pw.get_grid_charging)
-            if gc:
-                res = await asyncio.to_thread(self.pw.set_grid_charging, False)
-                log.info("holding the Powerwalls: grid charging off (%s)", json.dumps(res)[:200])
-                if res is not None:
-                    held["grid_charging"] = True
-                    write_private(PW_HOLD_FILE, held)
-        elif not want and held:
+            res = await asyncio.to_thread(self.pw.set_mode, "backup")
+            log.info("holding the Powerwalls: Backup-only (%s)", json.dumps(res)[:160])
+            res2 = await asyncio.to_thread(self.pw.set_grid_charging, False)
+            log.info("holding the Powerwalls: grid charging off (%s)", json.dumps(res2)[:160])
+            if res is not None:
+                write_private(PW_HOLD_FILE, {**(held or {}), "v": 2})
+        elif not want and held is not None:
             if self.dry:
                 return
-            ok = True
-            if held.get("mode") and held["mode"] != "backup":
-                res = await asyncio.to_thread(self.pw.set_mode, held["mode"])
-                log.info("released the Powerwalls: mode back to %s (%s)", held["mode"], json.dumps(res)[:200])
-                ok = res is not None
-            if held.get("grid_charging"):
-                res = await asyncio.to_thread(self.pw.set_grid_charging, True)
-                log.info("released the Powerwalls: grid charging back on (%s)", json.dumps(res)[:200])
-                ok = ok and res is not None
-            if "original" in held:
-                res = await asyncio.to_thread(self.pw.set_reserve, held["original"])
-                log.info("released the Powerwalls: reserve back to %s%% (%s)", held["original"],
-                         json.dumps(res)[:200])
-                ok = ok and res is not None
+            normal = {"mode": "self_consumption", "grid_charging": True,
+                      **(self.cfg.get("powerwalls_normally") or {})}
+            res = await asyncio.to_thread(self.pw.set_mode, normal["mode"])
+            res2 = await asyncio.to_thread(self.pw.set_grid_charging, bool(normal["grid_charging"]))
+            log.info("released the Powerwalls: %s, grid charging %s (%s %s)", normal["mode"],
+                     "on" if normal["grid_charging"] else "off", json.dumps(res)[:120], json.dumps(res2)[:120])
+            ok = res is not None and res2 is not None
+            if "original" in held:  # a reserve raised by an older version
+                r3 = await asyncio.to_thread(self.pw.set_reserve, held["original"])
+                log.info("released the Powerwalls: reserve back to %s%%", held["original"])
+                ok = ok and r3 is not None
             if ok:
                 os.remove(PW_HOLD_FILE)
 
@@ -395,7 +402,7 @@ class Charger:
         try:
             await self.hold_powerwalls(False)
         except Exception as e:
-            log.warning("could not put the Powerwall reserve back: %s", e)
+            log.warning("could not put the Powerwalls back: %s", e)
         if self.fallen_back or not self.original:
             return
         log.warning("falling back to the original schedules: %s", why)
@@ -443,6 +450,12 @@ class Charger:
                 await self.fall_back("service stopped")
             await self.rivian.close()
             log.info("stopped")
+
+
+def sched_key(sched: list | None) -> list:
+    """A schedule list reduced to what matters, for telling whether it was changed."""
+    return sorted((tuple(sorted(e.get("weekDays") or [])), e.get("startTime"), e.get("duration"),
+                   e.get("amperage"), bool(e.get("enabled"))) for e in (sched or []))
 
 
 def original_variants(sched: list) -> list[list]:

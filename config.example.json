@@ -39,5 +39,9 @@
     "refresh_minutes": 60,
     "charge_when_no_sun": true,
     "grid_not_powerwalls": true
+  },
+  "powerwalls_normally": {
+    "mode": "self_consumption",
+    "grid_charging": true
   }
 }

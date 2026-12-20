@@ -12,9 +12,11 @@ It comes with a native macOS menu bar app to watch it, switch it on or off, and 
 
 - **Extra solar:** once the Powerwalls reach a level you pick (95% by default) and there's enough surplus for at least 8 A, a plugged-in car charges at `surplus ÷ 250 W` amps, up to 48 A. Amps drop right away when a cloud passes and rise at most every 2 minutes. Charging stops after 5 low checks, or when the Powerwalls drop below 85%.
 - **Sun forecast** (Open-Meteo, free, no key): on a sunny day, with 4 or more hours of sun still to come, it starts at a lower Powerwall level (70%), because the sun will fill them anyway. Once no more sun is expected today, and until sunrise, every car charges to its own limit, so you wake up with a full car.
-- **Grid, not Powerwalls:** while a car charges from the grid, it switches the Powerwalls to Backup-only mode with grid charging off, so they neither empty into the car nor refill from the grid, then puts both back. (A raised backup reserve wasn't enough: a Powerwall 3 kept discharging below it.)
+- **Grid, not Powerwalls:** while a car charges from the grid, it switches the Powerwalls to Backup-only mode with grid charging off, so they neither empty into the car nor refill from the grid. Afterwards it sets them back to `powerwalls_normally` in `config.json` (Self-Powered, grid charging on). (A raised backup reserve wasn't enough: a Powerwall 3 kept discharging below it.)
+- **Outages:** when Tesla reports the grid down, charging pauses so the Powerwalls are kept for the house, and resumes when the grid is back.
 - **Both cars, one charger:** every car below its limit gets the same schedule window, and only the one that's plugged in draws power. If two ever draw at once, only the emptier one keeps its window.
 - **Waiting:** while it waits for the sun, it keeps a 1-minute schedule window 2 hours ahead, so a plugged-in car doesn't start on its own.
+- **Your own schedules:** if you change a car's charging schedule in the Rivian app while the service is off, it saves the new one the next time it starts.
 - **Safety:** on stop, a sign-in problem, or 15 minutes without Tesla data, it gives each car back the schedule it had (saved on the first run in `.secrets/`).
 - **Notifications** when a Rivian or Tesla sign-in expires, and a daily "from the sun today" total in the menu.
 
