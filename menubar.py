@@ -511,12 +511,13 @@ class Controller(NSObject):
                 ("Solar Charging Settings…", "openSettings:", reach),
                 ("Show Log", "showLog:", reach),
                 ("Restore Original Schedules…", "restore:", reach and not on and not self.busy)):
-            it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, "")
+            it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
+                title, action, {"openSettings:": ",", "showLog:": "l"}.get(action, ""))
             it.setTarget_(self)
             it.setEnabled_(enabled)
             menu.addItem_(it)
         menu.addItem_(NSMenuItem.separatorItem())
-        q = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("Quit Solar Charging", "quit:", "")
+        q = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("Quit Solar Charging", "quit:", "q")
         q.setTarget_(self)
         menu.addItem_(q)
 

@@ -5,7 +5,7 @@ Everything that's changed, newest first. Versions before 1.0.0 were private buil
 ## 1.6.0 (2026-12-19)
 
 ### Changed
-- The menu matches the Control Center menus like Bluetooth: a bold title with an accent-colored switch, each car as a row with a round icon (blue while charging), its battery level and a battery glyph, and a plain "Solar Charging Settings…" item with no shortcut glyphs.
+- The menu matches the Control Center menus like Bluetooth: a bold title with an accent-colored switch, each car as a row with a round icon (blue while charging), its battery level and a battery glyph, and a "Solar Charging Settings…" item. Shortcuts: ⌘, for Settings, ⌘L for the log, ⌘Q to quit.
 
 ## 1.5.0 (2026-12-19)
 
