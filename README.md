@@ -4,6 +4,11 @@ Charge your Rivian from extra solar, with Tesla Powerwall. By [RivianTrackr](htt
 
 It sends your Rivian the solar your Powerwalls would otherwise export, then fills the car from the grid after sunset if the sun fell short, so it's full by morning anyway. A free, open source Mac app with a menu bar icon.
 
+<p>
+  <img src="docs/popover-day.png" width="300" alt="The popover on a sunny afternoon: one car charging from the sun, the other next up">
+  <img src="docs/popover-night.png" width="300" alt="The popover at night: topping up a car from the grid">
+</p>
+
 A small service for a Mac at home. Every minute it reads your solar, home use and Powerwall level from Tesla, and your cars' battery from Rivian. It then steers charging through the cars' own **charging schedules**, so it needs no phone key or Bluetooth, and nothing is installed in the car or the charger.
 
 It comes with a native macOS menu bar app to watch it, switch it on or off, and change settings. A second Mac can run the same menu over SSH.
@@ -75,6 +80,12 @@ The icon is a dimmed sun while off, a sun while it waits, a car with a bolt whil
 - A switch to turn it all on or off.
 
 **Settings** opens a System Settings style window with three tabs. **Charging** has the Powerwall levels, amps and which cars charge from solar. **Sun & Night** has the forecast options and overnight charging. **Home** has your location, the Rivian and Tesla sign-ins, the activity log and Restore original schedules. Changes save as you make them, and the service picks them up at its next check.
+
+<p>
+  <img src="docs/settings-charging.png" width="260" alt="Settings, Charging tab">
+  <img src="docs/settings-sun.png" width="260" alt="Settings, Sun and Night tab">
+  <img src="docs/settings-home.png" width="260" alt="Settings, Home tab">
+</p>
 
 To watch from a second Mac, clone the repo to the same path there, make sure `ssh yourhost` works with a key, and run:
 
