@@ -543,7 +543,6 @@ class Controller(NSObject):
         m.setAutoenablesItems_(False)
         for title, action, enabled in (
                 ("Show Log", "showLog:", reach),
-                ("Check Now", "checkNow:", reach and not self.busy),
                 ("Restore Original Schedules…", "restore:", reach and not on and not self.busy)):
             it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, "")
             it.setTarget_(self)
@@ -583,9 +582,6 @@ class Controller(NSObject):
         self.busy = True
         self.render()
         threading.Thread(target=work, daemon=True).start()
-
-    def checkNow_(self, _):
-        self.run_in_background(f"cd {HERE} && .venv/bin/python solar_charger.py --dry-run --once")
 
     def restore_(self, _):
         if confirm("Restore original schedules?",

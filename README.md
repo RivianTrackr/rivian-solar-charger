@@ -72,7 +72,7 @@ The icon is a dimmed sun while off, a sun while it waits, a car with a bolt whil
 
 - A sky card, blue by day and starry at night, with what's happening (from the sun, from the grid, waiting for the Powerwalls, an outage or an expired sign-in) and each car's battery, its limit and when it should be done.
 - Solar, Powerwalls and home power, the sun hour by hour for the rest of today or tomorrow, and today's energy from the sun and the grid in miles too (2.5 mi per kWh, or `miles_per_kwh` in `config.json`).
-- A switch to turn it all on or off. **⋯** has Show Log, Check Now and Restore Original Schedules.
+- A switch to turn it all on or off. **⋯** has Show Log and Restore Original Schedules.
 
 **Settings** opens a System Settings style window with three tabs. **Charging** has the Powerwall levels, amps and which cars charge from solar. **Sun & Night** has the forecast options and overnight charging. **Home** has your location and the Rivian and Tesla sign-ins. Changes save as you make them, and the service picks them up at its next check.
 
