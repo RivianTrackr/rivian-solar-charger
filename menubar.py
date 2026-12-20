@@ -16,7 +16,7 @@ from datetime import datetime
 import objc
 from AppKit import (
     NSAlert, NSAlertFirstButtonReturn, NSBezierPath, NSApplication, NSApplicationActivationPolicyAccessory,
-    NSColor, NSControlSizeSmall, NSFont, NSFontWeightMedium, NSFontWeightSemibold, NSImage,
+    NSColor, NSControlSizeSmall, NSFont, NSFontWeightBold, NSFontWeightMedium, NSFontWeightSemibold, NSImage,
     NSImageSymbolConfiguration, NSImageView, NSLineBreakByTruncatingTail, NSMenu, NSMenuItem,
     NSProgressIndicator, NSProgressIndicatorStyleBar, NSStatusBar, NSSwitch, NSTextAlignmentCenter,
     NSTextAlignmentRight, NSTextField, NSVariableStatusItemLength, NSView, NSWorkspace,
@@ -271,6 +271,73 @@ class BarView(NSView):
             NSMakeRect(0, 0, w, b.size.height), r, r).fill()
 
 
+class ToggleView(NSView):
+    """The switch from Control Center menus (Bluetooth, Wi-Fi), drawn by hand: a system
+    switch inside a menu is never in a key window, so it stays gray instead of accent blue."""
+    on = False
+    enabled = True
+    callback = None
+
+    def drawRect_(self, _):
+        b = self.bounds()
+        r = b.size.height / 2
+        track = NSColor.controlAccentColor() if self.on else NSColor.labelColor().colorWithAlphaComponent_(0.18)
+        if not self.enabled:
+            track = track.colorWithAlphaComponent_(track.alphaComponent() * 0.5)
+        track.setFill()
+        NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(b, r, r).fill()
+        inset = 2
+        kw = b.size.width * 0.62  # the knob is a pill, as in macOS 26
+        x = b.size.width - kw - inset if self.on else inset
+        knob = NSMakeRect(x, inset, kw, b.size.height - 2 * inset)
+        NSColor.whiteColor().colorWithAlphaComponent_(1.0 if self.enabled else 0.7).setFill()
+        kr = knob.size.height / 2
+        NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(knob, kr, kr).fill()
+
+    def acceptsFirstMouse_(self, _):
+        return True
+
+    def mouseDown_(self, _):
+        if self.enabled and self.callback:
+            self.on = not self.on
+            self.setNeedsDisplay_(True)
+            self.callback(self.on)
+
+
+class CircleIcon(NSView):
+    """A symbol in a filled circle, like the device icons in the Bluetooth menu."""
+    symbol_name = "car.side.fill"
+    active = False
+
+    def drawRect_(self, _):
+        b = self.bounds()
+        (NSColor.controlAccentColor() if self.active
+         else NSColor.labelColor().colorWithAlphaComponent_(0.12)).setFill()
+        NSBezierPath.bezierPathWithOvalInRect_(b).fill()
+        img = symbol(self.symbol_name, 12)
+        if img is None:
+            return
+        tint = NSColor.whiteColor() if self.active else NSColor.labelColor()
+        tinted = img.copy()
+        tinted.lockFocus()
+        tint.set()
+        from AppKit import NSRectFillUsingOperation, NSCompositingOperationSourceAtop
+        NSRectFillUsingOperation(NSMakeRect(0, 0, tinted.size().width, tinted.size().height),
+                                 NSCompositingOperationSourceAtop)
+        tinted.unlockFocus()
+        w, h = img.size().width, img.size().height
+        tinted.drawInRect_(NSMakeRect((b.size.width - w) / 2, (b.size.height - h) / 2, w, h))
+
+
+def battery_symbol(pct: float, charging: bool) -> str:
+    if charging:
+        return "battery.100percent.bolt"
+    for level in (100, 75, 50, 25):
+        if pct >= level - 12.5:
+            return f"battery.{level}percent"
+    return "battery.0percent"
+
+
 def view_item(view: NSView) -> NSMenuItem:
     it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("", None, "")
     it.setView_(view)
@@ -373,14 +440,12 @@ class Controller(NSObject):
         if reach and stale(s.get("checked_at"), 600) and s.get("checked_at"):
             line += f" · {updated_text(s['checked_at']).lower()}"
         head = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, 48))
-        head.addSubview_(text("Solar Charging", PAD, 22, 200, 18, 13, NSFontWeightSemibold))
-        head.addSubview_(text(line, PAD, 5, WIDTH - PAD - 60, 16, 11, secondary=True))
-        sw = NSSwitch.alloc().initWithFrame_(NSMakeRect(WIDTH - PAD - 38, 13, 38, 22))
-        sw.setControlSize_(NSControlSizeSmall)
-        sw.setState_(1 if on else 0)
-        sw.setEnabled_(reach and not self.busy)
-        sw.setTarget_(self)
-        sw.setAction_("switchFlipped:")
+        head.addSubview_(text("Solar Charging", PAD, 23, 200, 18, 13, NSFontWeightBold))
+        head.addSubview_(text(line, PAD, 6, WIDTH - PAD - 70, 16, 12, secondary=True))
+        sw = ToggleView.alloc().initWithFrame_(NSMakeRect(WIDTH - PAD - 54, 12, 54, 24))
+        sw.on = on
+        sw.enabled = reach and not self.busy
+        sw.callback = lambda _on: self.switchFlipped_(None)
         head.addSubview_(sw)
         menu.addItem_(view_item(head))
 
@@ -416,22 +481,23 @@ class Controller(NSObject):
             if cars:
                 menu.addItem_(NSMenuItem.separatorItem())
             for c in cars:
-                row = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, 28))
-                row.addSubview_(text(c["name"], PAD, 5, 90, 18, 13))
-                bar = BarView.alloc().initWithFrame_(NSMakeRect(PAD + 92, 10, 120, 6))
-                bar.value = c["battery"] / 100
-                bar.green = bool(c.get("charging") and on)
-                row.addSubview_(bar)
-                row.addSubview_(text(f"{c['battery']:.0f}%", WIDTH - PAD - 44, 5, 44, 18, 13,
+                charging = bool(c.get("charging") and on)
+                row = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, 34))
+                icon = CircleIcon.alloc().initWithFrame_(NSMakeRect(PAD - 1, 4, 26, 26))
+                icon.symbol_name = "bolt.car.fill" if charging else "car.side.fill"
+                icon.active = charging
+                row.addSubview_(icon)
+                row.addSubview_(text(c["name"], PAD + 34, 8, WIDTH - PAD - 34 - 90, 18, 13))
+                row.addSubview_(text(f"{c['battery']:.0f}%", WIDTH - PAD - 80, 8, 44, 18, 13,
                                      secondary=True, align=NSTextAlignmentRight))
-                if c.get("charging") and on:
-                    img = symbol("bolt.fill", 11)
-                    if img is not None:
-                        iv = NSImageView.imageViewWithImage_(img)
-                        iv.setFrame_(NSMakeRect(WIDTH - PAD - 58, 7, 14, 14))
-                        iv.setContentTintColor_(NSColor.systemGreenColor())
-                        row.addSubview_(iv)
-                row.setToolTip_(f"{c['name']}: {c['battery']:.0f}%, limit {c['limit']:.0f}%")
+                img = symbol(battery_symbol(c["battery"], charging), 13)
+                if img is not None:
+                    iv = NSImageView.imageViewWithImage_(img)
+                    iv.setFrame_(NSMakeRect(WIDTH - PAD - 32, 8, 32, 18))
+                    iv.setContentTintColor_(NSColor.secondaryLabelColor())
+                    row.addSubview_(iv)
+                row.setToolTip_(f"{c['name']}: {c['battery']:.0f}%, limit {c['limit']:.0f}%"
+                                + (", charging" if charging else ""))
                 menu.addItem_(view_item(row))
             for label_, value in (today_rows(s) if on else []):
                 tv = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, 24))
@@ -442,16 +508,15 @@ class Controller(NSObject):
 
         menu.addItem_(NSMenuItem.separatorItem())
         for title, action, enabled in (
-                ("Settings…", "openSettings:", reach),
+                ("Solar Charging Settings…", "openSettings:", reach),
                 ("Show Log", "showLog:", reach),
                 ("Restore Original Schedules…", "restore:", reach and not on and not self.busy)):
-            it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-                title, action, "," if action == "openSettings:" else "")
+            it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, "")
             it.setTarget_(self)
             it.setEnabled_(enabled)
             menu.addItem_(it)
         menu.addItem_(NSMenuItem.separatorItem())
-        q = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("Quit", "quit:", "q")
+        q = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("Quit Solar Charging", "quit:", "")
         q.setTarget_(self)
         menu.addItem_(q)
 

@@ -55,7 +55,7 @@ Prefer git? Clone the repo anywhere and run `./install.sh` inside it.
 
 ## Menu bar
 
-The icon is a dimmed sun while off, a sun while it waits, a car with a bolt while charging, and a warning triangle on a problem. The menu shows solar, home, grid and Powerwall power, each car's battery, the sun forecast and today's solar energy. **Settings…** (⌘,) opens a System Settings style window with three tabs. **Charging** has the Powerwall levels, amps and which cars charge from solar. **Sun & Night** has the forecast options and overnight charging. **Home** has your location and the Rivian and Tesla sign-ins. Changes save as you make them, and the service picks them up at its next check.
+The icon is a dimmed sun while off, a sun while it waits, a car with a bolt while charging, and a warning triangle on a problem. The menu shows solar, home, grid and Powerwall power, each car's battery, the sun forecast and today's solar energy. **Solar Charging Settings…** opens a System Settings style window with three tabs. **Charging** has the Powerwall levels, amps and which cars charge from solar. **Sun & Night** has the forecast options and overnight charging. **Home** has your location and the Rivian and Tesla sign-ins. Changes save as you make them, and the service picks them up at its next check.
 
 To watch from a second Mac, clone the repo to the same path there, make sure `ssh yourhost` works with a key, and run:
 
