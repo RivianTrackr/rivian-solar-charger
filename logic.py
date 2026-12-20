@@ -1,8 +1,8 @@
 """Decision logic for solar-surplus charging. Pure functions, no network.
 
 There is one Wall Charger, so the cars are steered together: every car that
-still needs charge gets the same schedule window, and only the one plugged in
-draws power. No plug-in detection is needed.
+still needs charge and is plugged in gets the same schedule window. A car that
+isn't plugged in is left alone, so nothing is sent to it while it's away.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ class Car:
     charging: bool          # Rivian says this car is drawing power
     battery: float          # percent
     limit: float            # percent
+    plugged: bool = True    # the charge port reports a cable
 
     @property
     def needs_charge(self) -> bool:
@@ -95,9 +96,12 @@ def decide(r: Reading, st: State, cfg: dict, now: datetime) -> Decision:
     def level(c):
         return f"{c.name} {c.battery:.0f}%"
 
-    # 1. Every car at its limit: nothing to do.
+    # 1. Every car at its limit, or the ones that aren't aren't plugged in: nothing to do.
     if not needy:
         return done("idle", 0, "cars at their limits", reset=True)
+    needy = [c for c in needy if c.plugged]
+    if not needy:
+        return done("idle", 0, "no car plugged in", reset=True)
 
     # 2. Overnight backup so no car is left short.
     # 2. No more sun expected today (before sunrise, or none left this afternoon or evening):

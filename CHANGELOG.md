@@ -2,6 +2,14 @@
 
 New features get a minor version (1.2.0). Fixes and polish get a patch version (1.2.1). Versions before 1.0.0 were private builds, before the repo went public.
 
+## 1.3.1 (2026-12-20)
+
+### Fixed
+- A car unplugged after a drive no longer shows as plugged in. Rivian's charger state can say "ready" for hours after the cable comes out, so the service now reads the cable status instead.
+- A car that isn't plugged in is left alone: no schedules are sent to it while it's away, and the popover says "No car plugged in".
+- A car switched off in Settings no longer gets its own schedule sent again on every restart.
+- The sun in the sky card no longer overlaps the first car when there's no status line.
+
 ## 1.3.0 (2026-12-19)
 
 ### New

@@ -91,6 +91,12 @@ class Logic(unittest.TestCase):
         self.assertEqual(decide(rd(solar=0, pw=30, batt=20), State(), CFG, NOON).mode, "idle")
 
 
+    def test_unplugged_car_is_left_alone(self):
+        r = rd(batt=60, other=Car("R1S", False, 70, 70))
+        r.cars[0].plugged = False
+        d = self.run_checks(r, State(), 3)
+        self.assertEqual((d.mode, d.reason), ("idle", "no car plugged in"))
+
     def test_both_cars_get_the_window_when_both_need_charge(self):
         d = self.run_checks(rd(other=Car("R1S", False, 50, 70)), State(), 3)
         self.assertEqual(d.mode, "solar")

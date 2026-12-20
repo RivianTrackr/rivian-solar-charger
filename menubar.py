@@ -156,7 +156,9 @@ def summary(s: dict, on: bool, reachable: bool = True) -> str:
             return f"Grid charging {who}, no sun left"
         return f"Backup charging {who} at {amps} A"
     if "limits" in reason:
-        return "Both cars are charged"
+        return "Both cars are charged" if len(cars) != 1 else f"{cars[0]['name']} is charged"
+    if "no car plugged in" in reason:
+        return "No car plugged in"
     if "fell to" in reason:
         return f"Paused, Powerwalls below {CFG['pw_stop_percent']}%"
     if "too low" in reason:

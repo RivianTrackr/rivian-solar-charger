@@ -57,7 +57,8 @@
   .day .pill.gray{background:rgba(21,19,14,.08);border-color:rgba(21,19,14,.15)}
   .pill.red{background:rgba(229,72,77,.22);color:#ffb3b5;border:.5px solid rgba(229,72,77,.5)}
   .day .pill.red{background:rgba(21,19,14,.6)}
-  .hero .note{font-size:12px;color:var(--hm);margin-top:8px;position:relative}
+  .hero .note{font-size:12px;color:var(--hm);margin-top:8px;position:relative;padding-right:48px}
+  .hero.bare{padding-top:30px}
   .act{margin-top:8px;padding:5px 12px;border-radius:8px;background:var(--gold);color:var(--on-gold);font-weight:600;font-size:12px}
   .car{padding:10px 0 6px;position:relative}
   .car+.car{border-top:.5px solid var(--hbar);margin-top:4px}
@@ -131,7 +132,7 @@ function render(v) {
       <div class="sub"><span class="dot ${v.dot}"></span><span>${esc(v.subtitle)}</span></div></div>
     <button class="sw${v.on ? ' on' : ''}" id="sw" ${v.can_toggle ? '' : 'disabled'} title="${v.on ? 'Turn off' : 'Turn on'}"></button>
   </div>
-  <div class="card hero ${h.sky}${v.on ? '' : ' off'}">
+  <div class="card hero ${h.sky}${v.on ? '' : ' off'}${h.pill || h.note ? '' : ' bare'}">
     ${h.sky === 'day' ? SUN : MOON}
     ${h.pill ? `<span class="pill ${h.pill.tone}">${h.pill.icon ? sf(h.pill.icon) : ''}${esc(h.pill.text)}</span>` : ''}
     ${h.note ? `<div class="note">${esc(h.note)}</div>` : ''}

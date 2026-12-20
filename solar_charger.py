@@ -44,7 +44,7 @@ from rivian.exceptions import (  # noqa: E402
     RivianExpiredTokenError, RivianUnauthenticated, RivianApiRateLimitError)
 
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-CAR_PROPS = {"chargerState", "batteryLevel", "batteryLimit"}
+CAR_PROPS = {"chargerState", "chargerStatus", "batteryLevel", "batteryLimit"}
 log = logging.getLogger("solar-charger")
 
 
@@ -215,8 +215,8 @@ class Charger:
             data = await (await self.rivian.get_vehicle_state(v["id"], set(CAR_PROPS))).json()
             vs = (data.get("data") or {}).get("vehicleState") or {}
             val = lambda k: (vs.get(k) or {}).get("value")  # noqa: E731
-            self.cars[v["id"]] = {"state": val("chargerState") or "", "battery": val("batteryLevel"),
-                                  "limit": val("batteryLimit")}
+            self.cars[v["id"]] = {"state": val("chargerState") or "", "cable": val("chargerStatus"),
+                                  "battery": val("batteryLevel"), "limit": val("batteryLimit")}
         self.cars_read_at = time.time()
 
     async def refresh_sun(self) -> None:
@@ -304,11 +304,16 @@ class Charger:
             if c.get("battery") is None:
                 log.warning("no battery reading for %s, leaving it out", v["name"])
                 continue
-            car = Car(v["name"], "active" in c["state"], float(c["battery"]), float(c["limit"] or 100))
+            # chargerState can keep saying "ready" for hours after the cable is pulled;
+            # chargerStatus ("chrgr_sts_not_connected") follows the cable.
+            cable = c.get("cable")
+            plugged = (cable != "chrgr_sts_not_connected" if cable
+                       else c["state"] not in ("", "charging_disconnected"))
+            car = Car(v["name"], "active" in c["state"], float(c["battery"]), float(c["limit"] or 100), plugged)
             cars.append(car)
             status_cars.append({"name": car.name, "battery": round(car.battery, 1), "limit": car.limit,
                                 "charging": car.charging, "state": c["state"],
-                                "plugged": c["state"] not in ("", "charging_disconnected"),
+                                "plugged": car.plugged,
                                 "pct_per_h": self.charge_rate(car)})
         if not cars:
             return
@@ -421,11 +426,12 @@ class Charger:
         log.warning("falling back to the original schedules: %s", why)
         ok = True
         for v in self.vehicles:
-            if v["id"] in self.original:
+            already = (self.written.get(v["id"]) or {}).get("kind") == "original"
+            if v["id"] in self.original and not already:  # a car switched off already has its own
                 ok &= await self.send_original(v, f"fallback: {why}")
         if ok:
             self.fallen_back = True
-            self.written = {}
+            self.written = {k: w for k, w in self.written.items() if w.get("kind") == "original"}
             self.state = State()
             self.save_state()
 
