@@ -316,6 +316,7 @@ class SettingsWindow(NSObject):
             p.setAction_("changed:")
         self.b_amps = num(b["amps"], 8, 48, 1, "A")
         self.b_kw = hint("")
+        self.top_note = footnote("")
         times = NSStackView.stackViewWithViews_([self.b_start, label("to", True), self.b_end])
         times.setSpacing_(6)
         sun = page([
@@ -340,7 +341,7 @@ class SettingsWindow(NSObject):
                 row("Top up a low car", self.backup_on),
                 row("If a car is below", self.floor.view),
                 row("Between", times)],
-             "For when the sun forecast is off. Uses the charging speed above."),
+             self.top_note),
         ], err())
 
         # Home
@@ -464,6 +465,9 @@ class SettingsWindow(NSObject):
         self.b_start.setEnabled_(bk)
         self.b_end.setEnabled_(bk)
         self.b_amps.setEnabled(full or bk)
+        self.top_note.setStringValue_(
+            "Not used while the sun forecast is on, since charging to the limit after sunset "
+            "covers it." if wx else "Charges a low car overnight at the charging speed above.")
         self.min_kw.setStringValue_(kw(self.min_a.value()))
         self.max_kw.setStringValue_(kw(self.max_a.value()))
         self.b_kw.setStringValue_(kw(self.b_amps.value()))
