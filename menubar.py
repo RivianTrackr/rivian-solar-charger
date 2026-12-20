@@ -516,10 +516,6 @@ class Controller(NSObject):
             it.setTarget_(self)
             it.setEnabled_(enabled)
             menu.addItem_(it)
-        menu.addItem_(NSMenuItem.separatorItem())
-        q = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("Quit Solar Charging", "quit:", "q")
-        q.setTarget_(self)
-        menu.addItem_(q)
 
     def switchFlipped_(self, sender):
         # Close the menu first, then ask; the switch snaps back if the answer is Cancel.
@@ -586,9 +582,6 @@ class Controller(NSObject):
         with open(local, "w") as f:
             f.write(r.stdout or "No log yet.\n")
         NSWorkspace.sharedWorkspace().openURL_(NSURL.fileURLWithPath_(local))
-
-    def quit_(self, _):
-        NSApplication.sharedApplication().terminate_(None)
 
 
 if __name__ == "__main__":
