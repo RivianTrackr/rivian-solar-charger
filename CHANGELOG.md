@@ -2,6 +2,13 @@
 
 New features get a minor version (1.2.0). Fixes and polish get a patch version (1.2.1). Versions before 1.0.0 were private builds, before the repo went public.
 
+## 1.3.0 (2026-12-19)
+
+### New
+- **A new popover in place of the menu**, light and dark: a sky card (sunny by day, starry at night) with what's happening and every car, its battery, limit and finish time, plus tiles for solar, Powerwalls and home, the sun hour by hour, and today's energy in miles too.
+- Clear states for waiting on the Powerwalls, turned off, a grid outage, an expired sign-in (with a Sign in again button) and a car left on Rivian's own schedule.
+- The service reports each car's charging rate and whether it's plugged in, the hourly sun forecast, and the grid's state.
+
 ## 1.2.0 (2026-12-19)
 
 ### New

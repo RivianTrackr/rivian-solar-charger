@@ -1,29 +1,29 @@
-"""Solar Charger for Rivian menu bar extra: a native macOS menu with SF Symbols.
+"""Solar Charger for Rivian menu bar extra: a popover with the sky, the cars and the energy.
 
-Shows what the service is doing, live energy and car readings, and lets you
-turn the service on or off, run a read-only check, open the log, or put the
-cars' original charging schedules back.
+Shows what the service is doing, live energy and car readings, and lets you turn the
+service on or off, open Settings and the log, or put the cars' original charging
+schedules back. The popover is popover.html in a web view; view() builds what it shows.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
 import subprocess
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import objc
 from AppKit import (
-    NSAlert, NSAlertFirstButtonReturn, NSBezierPath, NSApplication, NSApplicationActivationPolicyAccessory,
-    NSColor, NSControlSizeSmall, NSFont, NSFontWeightBold, NSFontWeightMedium, NSFontWeightSemibold, NSImage,
-    NSImageSymbolConfiguration, NSImageView, NSLineBreakByTruncatingTail, NSMenu, NSMenuItem,
-    NSProgressIndicator, NSProgressIndicatorStyleBar, NSStatusBar, NSSwitch, NSTextAlignmentCenter,
-    NSTextAlignmentRight, NSTextField, NSVariableStatusItemLength, NSView, NSWorkspace,
+    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSApplicationActivationPolicyAccessory,
+    NSBitmapImageFileTypePNG, NSBitmapImageRep, NSColor, NSFont, NSImage, NSImageSymbolConfiguration,
+    NSMenu, NSMenuItem, NSPopover, NSStatusBar, NSTextAlignmentCenter, NSVariableStatusItemLength,
+    NSViewController, NSWorkspace,
 )
-from Foundation import NSMakeRect
-from Foundation import NSURL, NSObject, NSTimer
+from Foundation import NSURL, NSMakePoint, NSMakeRect, NSMakeSize, NSObject, NSTimer
 from PyObjCTools import AppHelper
+from WebKit import WKUserContentController, WKWebView, WKWebViewConfiguration
 
 from settings import SettingsWindow
 from version import __version__
@@ -33,7 +33,8 @@ LABEL = "local.solar-charger"  # agents.SERVICE
 STATUS = os.path.join(HERE, "status.json")
 LOG = os.path.join(HERE, "logs", "solar-charger.log")
 CFG = json.load(open(os.path.join(HERE, "config.json")))
-VALUE_COLUMN = 230  # points, where right-aligned values end
+POPOVER = os.path.join(HERE, "popover.html")
+WIDTH = 380
 
 
 # ---------- data ----------
@@ -185,26 +186,6 @@ def start_level(s: dict) -> int:
     return CFG["pw_start_percent"]
 
 
-def forecast_line(s: dict) -> tuple[str, str] | None:
-    """(SF Symbol, sentence) for the menu, or None without a forecast."""
-    w, sun = weather_cfg(), s.get("sun")
-    if not (w["enabled"] and sun):
-        return None
-    sunny = w["sunny_hours"]
-    def icon(h):
-        return "sun.max" if h >= sunny else "cloud.sun" if h >= sunny / 2 else "cloud"
-    def hrs(h):
-        return "No sun" if h < 0.5 else f"{h:.0f} h of sun"
-    if sun["sun_left_today_h"] >= 0.5:
-        h = sun["sun_left_today_h"]
-        when = "expected today" if h >= sun.get("sun_today_h", 0) - 0.1 else "left today"
-        return icon(h), f"{hrs(h)} {when}"
-    t = sun.get("sun_tomorrow_h")
-    if t is None:
-        return None
-    return icon(t), f"{hrs(t)} expected tomorrow"
-
-
 ALERTED = os.path.expanduser("~/Library/Application Support/solar-charger/alerted")
 
 
@@ -226,125 +207,181 @@ def notify_alert(s: dict) -> None:
                         f'sound name "Funk"'], capture_output=True, timeout=10)
 
 
-def today_rows(s: dict) -> list[tuple[str, str]]:
-    t = s.get("today") or {}
-    if t.get("day") != datetime.now().strftime("%Y-%m-%d"):
-        return []
-    rows = [("From the sun today", f"{t.get('solar_kwh', 0):.1f} kWh")]
-    if t.get("grid_kwh", 0) >= 0.05:
-        rows.append(("Backup from the grid today", f"{t['grid_kwh']:.1f} kWh"))
-    return rows
-
-
 def watts(w: float) -> str:
     return f"{w / 1000:.1f} kW" if abs(w) >= 1000 else f"{w:.0f} W"
 
 
-# ---------- menu helpers ----------
-WIDTH, PAD = 300, 14
+# ---------- what the popover shows ----------
+def clock(t: datetime) -> str:
+    return t.strftime("%-I:%M %p")
 
 
-def text(value: str, x, y, w, h, size=13, weight=0.0, secondary=False, align=None) -> NSTextField:
-    t = NSTextField.labelWithString_(value)
-    t.setFrame_(NSMakeRect(x, y, w, h))
-    t.setFont_(NSFont.systemFontOfSize_weight_(size, weight))
-    t.setTextColor_(NSColor.secondaryLabelColor() if secondary else NSColor.labelColor())
-    t.setLineBreakMode_(NSLineBreakByTruncatingTail)
-    if align is not None:
-        t.setAlignment_(align)
-    return t
+def hour_name(h: int) -> str:
+    h %= 24
+    return "noon" if h == 12 else "midnight" if h == 0 else f"{h % 12} {'AM' if h < 12 else 'PM'}"
 
 
-class BarView(NSView):
-    """A battery bar drawn by hand, so it keeps its colors when the menu is hovered
-    (the system progress bar turns accent blue once the menu window is active)."""
-    value = 0.0
-    green = False
-
-    def drawRect_(self, _):
-        b = self.bounds()
-        r = b.size.height / 2
-        NSColor.quaternaryLabelColor().setFill()
-        NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(b, r, r).fill()
-        w = max(b.size.height, b.size.width * max(0.0, min(1.0, self.value)))
-        (NSColor.systemGreenColor() if self.green else NSColor.secondaryLabelColor()).setFill()
-        NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            NSMakeRect(0, 0, w, b.size.height), r, r).fill()
+def best_window(mins: list[int], a: int, b: int) -> str | None:
+    """The sunniest three hours between hours a and b, as "11 AM to 2 PM"."""
+    if b - a < 3 or not any(mins[a:b + 1]):
+        return None
+    start = max(range(a, b - 1), key=lambda h: sum(mins[h:h + 3]))
+    return f"{hour_name(start)} to {hour_name(start + 3)}"
 
 
-class ToggleView(NSView):
-    """The switch from Control Center menus (Bluetooth, Wi-Fi), drawn by hand: a system
-    switch inside a menu is never in a key window, so it stays gray instead of accent blue."""
-    on = False
-    enabled = True
-    callback = None
-
-    def drawRect_(self, _):
-        b = self.bounds()
-        r = b.size.height / 2
-        track = NSColor.controlAccentColor() if self.on else NSColor.labelColor().colorWithAlphaComponent_(0.18)
-        if not self.enabled:
-            track = track.colorWithAlphaComponent_(track.alphaComponent() * 0.5)
-        track.setFill()
-        NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(b, r, r).fill()
-        inset = 2
-        kw = b.size.width * 0.62  # the knob is a pill, as in macOS 26
-        x = b.size.width - kw - inset if self.on else inset
-        knob = NSMakeRect(x, inset, kw, b.size.height - 2 * inset)
-        NSColor.whiteColor().colorWithAlphaComponent_(1.0 if self.enabled else 0.7).setFill()
-        kr = knob.size.height / 2
-        NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(knob, kr, kr).fill()
-
-    def acceptsFirstMouse_(self, _):
-        return True
-
-    def mouseDown_(self, _):
-        if self.enabled and self.callback:
-            self.on = not self.on
-            self.setNeedsDisplay_(True)
-            self.callback(self.on)
+def is_day(s: dict, now: datetime) -> bool:
+    sun = s.get("sun") or {}
+    hm = now.strftime("%H:%M")
+    return (sun.get("sunrise") or "07:00") <= hm < (sun.get("sunset") or "17:00")
 
 
-class CircleIcon(NSView):
-    """A symbol in a filled circle, like the device icons in the Bluetooth menu."""
-    symbol_name = "car.side.fill"
-    active = False
+def view(snap: dict, busy: bool = False, now: datetime | None = None) -> dict:
+    """Everything the popover shows, as plain data for popover.html's render()."""
+    now = now or datetime.now()
+    on, s, reach = snap["on"], snap.get("status") or {}, snap["reachable"]
+    live = reach and "solar_w" in s
+    mode = s.get("mode") if on else "idle"
+    wpa, mpk = CFG.get("watts_per_amp", 250), CFG.get("miles_per_kwh", 2.5)
+    cars = s.get("cars") or []
+    charging = [c for c in cars if c.get("charging")]
+    day = is_day(s, now)
+    car_kw = watts((s.get("amps") or 0) * wpa * max(1, len(charging)))
+    accounts = account_status(snap) if reach else {}
+    expired = next((k for k, v in accounts.items() if v != "Signed in"), None)
 
-    def drawRect_(self, _):
-        b = self.bounds()
-        (NSColor.controlAccentColor() if self.active
-         else NSColor.labelColor().colorWithAlphaComponent_(0.12)).setFill()
-        NSBezierPath.bezierPathWithOvalInRect_(b).fill()
-        img = symbol(self.symbol_name, 12)
+    subtitle = summary(s, on, reach)
+    if reach and s.get("checked_at") and stale(s["checked_at"], 600):
+        subtitle += f" · {updated_text(s['checked_at']).lower()}"
+    dot = ("red" if not reach or s.get("error") or expired else "green" if mode == "solar"
+           else "gold" if mode == "backup" else "gray")
+
+    # The sky card: one pill for what's happening, then each car.
+    pill, note, action = None, None, None
+    if not reach:
+        pill = {"tone": "gray", "icon": "wifi.exclamationmark", "text": f"Can't reach {REMOTE}"}
+    elif expired:
+        word = "expired" if accounts[expired] == "Sign-in expired" else "needed"
+        pill = {"tone": "red", "icon": "exclamationmark.triangle.fill", "text": f"{expired.title()} sign-in {word}"}
+        action = {"text": "Sign in again" if word == "expired" else "Sign in", "msg": f"signin:{expired}"}
+    elif s.get("error"):
+        pill = {"tone": "red", "icon": "exclamationmark.triangle.fill", "text": "Can't read the Tesla system"}
+    elif not on:
+        pill = {"tone": "gray", "icon": "power", "text": "Off, cars use their own schedules"}
+    elif s.get("grid", "UP") != "UP":
+        pill = {"tone": "gold", "icon": "bolt.slash.fill", "text": "Grid outage, charging paused"}
+    elif mode == "solar":
+        pill = {"tone": "green", "icon": "sun.max.fill", "text": f"{car_kw} from the sun"}
+    elif mode == "backup":
+        pill = {"tone": "gold", "icon": "bolt.fill", "text": f"{car_kw} from the grid"}
+    elif live and "Waiting for Powerwalls" in subtitle:
+        note = f"Powerwalls are at {s['powerwall']:.0f}%. Charging starts at {start_level(s)}%."
+
+    if pill and (pill["tone"] == "red" or pill["icon"] == "bolt.slash.fill"):
+        subtitle = pill["text"]  # an outage or sign-in problem says so up top, not the raw error
+    rows = []
+    for c in cars:
+        pct, limit = c["battery"], c.get("limit") or 100
+        plugged = c.get("plugged", c.get("charging"))
+        row = {"name": c["name"], "pct": pct, "limit": limit, "tone": "gray", "tag": None, "dim": False}
+        if c.get("charging"):
+            row["tone"] = "green" if mode == "solar" else "gold"
+            row["meta"] = f"Charging to {limit:.0f}%"
+            rate = c.get("pct_per_h")
+            if rate and rate > 0 and limit > pct:
+                done = now + timedelta(hours=(limit - pct) / rate)
+                if done - now < timedelta(hours=16):
+                    row["meta"] += f", done around {clock(done)}"
+            if not on:
+                row["meta"] = "Charging on its own schedule"
+        elif plugged and (c.get("state") == "charging_complete" or pct >= limit - 0.5):
+            row["meta"] = f"Charged to {limit:.0f}%"
+        elif plugged and charging:
+            row["tag"] = "Next up"
+            row["meta"] = f"Plugged in, starts when {charging[0]['name']} is done"
+        elif plugged:
+            row["meta"] = "Plugged in, waiting for extra solar" if on and day else "Plugged in"
+        else:
+            row["meta"] = "At its limit, not plugged in" if pct >= limit - 0.5 else "Not plugged in"
+            row["dim"] = True
+        rows.append(row)
+    for v in CFG.get("vehicles", []):
+        if not v.get("enabled", True):
+            rows.append({"name": v["name"], "pct": None, "meta": "Uses Rivian's own schedule", "dim": True})
+    if live and not rows:
+        note = note or "No car is set to charge from solar. Turn one on in Settings."
+
+    tiles = []
+    if live:
+        solar, home, grid, pw = s["solar_w"], s["home_w"], s["grid_w"], s["powerwall"]
+        battery = ("battery.100percent" if pw >= 88 else "battery.75percent" if pw >= 63
+                   else "battery.50percent" if pw >= 38 else "battery.25percent")
+        tiles = [
+            {"icon": "sun.max.fill", "label": "Solar", "value": watts(solar),
+             "note": (f"{car_kw} to car" if mode == "solar" and charging else
+                      ("Sun's down" if not day else "No sun right now") if solar < 50 else "")},
+            {"icon": battery, "label": "Powerwalls", "value": f"{pw:.0f}%",
+             "note": "Kept for home" if s.get("hold") else "Full" if pw >= 99 else ""},
+            {"icon": "house.fill", "label": "Home", "value": watts(home),
+             "note": f"Grid {watts(grid)}" if grid >= 50 else f"{watts(-grid)} extra" if grid <= -50 else ""},
+        ]
+
+    sun_card, mins = None, None
+    sun, w = s.get("sun"), weather_cfg()
+    if live and on and sun and w["enabled"]:
+        a = int((sun.get("sunrise") or "07")[:2])
+        b = int((sun.get("sunset") or "17")[:2])
+        if sun.get("sun_left_today_h", 0) >= 0.5:
+            mins = sun.get("hourly_today")
+            sun_card = {"title": "Rest of today", "meta": f"{sun['sun_left_today_h']:.0f} h of sun left"}
+            cut = now.hour
+        elif sun.get("sun_tomorrow_h") is not None:
+            mins = sun.get("hourly_tomorrow")
+            t = sun["sun_tomorrow_h"]
+            best = best_window(mins, a, b) if mins and t >= 0.5 else None
+            sun_card = {"title": "Tomorrow",
+                        "meta": ("No sun expected" if t < 0.5 else f"{t:.0f} h of sun") + (f", best {best}" if best else "")}
+            cut = -1
+        # At night with two cars, the chart only makes the popover taller, so keep just the line.
+        if sun_card and mins and (day or len(rows) < 2):
+            sun_card["bars"] = [{"h": mins[h] / 60, "past": h < cut} for h in range(a, b + 1)]
+            sun_card["labels"] = [hour_name(a), "noon", hour_name(b + 1)]
+
+    today = []
+    t = s.get("today") or {}
+    if live and on and t.get("day") == now.strftime("%Y-%m-%d"):
+        def miles(kwh, free):
+            m = kwh * mpk
+            return f"About {m:.0f} {'free ' if free else ''}miles" if m >= 1 else None
+        today = [{"label": "From the sun today", "value": f"{t.get('solar_kwh', 0):.1f} kWh",
+                  "fun": miles(t.get("solar_kwh", 0), True)},
+                 {"label": "From the grid today", "value": f"{t.get('grid_kwh', 0):.1f} kWh",
+                  "fun": miles(t.get("grid_kwh", 0), False)}]
+
+    return {"on": on, "reachable": reach, "busy": busy, "can_toggle": reach and not busy,
+            "subtitle": subtitle, "dot": dot,
+            "hero": {"sky": "day" if day else "night", "pill": pill, "note": note, "action": action, "cars": rows},
+            "tiles": tiles, "sun": sun_card, "today": today}
+
+
+ICON_NAMES = ["sun.max.fill", "bolt.fill", "bolt.slash.fill", "house.fill", "battery.100percent",
+              "battery.75percent", "battery.50percent", "battery.25percent", "gearshape", "ellipsis",
+              "power", "wifi.exclamationmark", "exclamationmark.triangle.fill"]
+
+
+def icon_masks() -> dict:
+    """SF Symbols as PNG data URLs, used as CSS masks so they take the text color."""
+    out = {}
+    for n in ICON_NAMES:
+        img = symbol(n, 28)
         if img is None:
-            return
-        tint = NSColor.whiteColor() if self.active else NSColor.labelColor()
-        tinted = img.copy()
-        tinted.lockFocus()
-        tint.set()
-        from AppKit import NSRectFillUsingOperation, NSCompositingOperationSourceAtop
-        NSRectFillUsingOperation(NSMakeRect(0, 0, tinted.size().width, tinted.size().height),
-                                 NSCompositingOperationSourceAtop)
-        tinted.unlockFocus()
-        w, h = img.size().width, img.size().height
-        tinted.drawInRect_(NSMakeRect((b.size.width - w) / 2, (b.size.height - h) / 2, w, h))
+            continue
+        rep = NSBitmapImageRep.imageRepWithData_(img.TIFFRepresentation())
+        png = rep.representationUsingType_properties_(NSBitmapImageFileTypePNG, None)
+        out[n] = "data:image/png;base64," + base64.b64encode(bytes(png)).decode()
+    return out
 
 
-def battery_symbol(pct: float, charging: bool) -> str:
-    if charging:
-        return "battery.100percent.bolt"
-    for level in (100, 75, 50, 25):
-        if pct >= level - 12.5:
-            return f"battery.{level}percent"
-    return "battery.0percent"
-
-
-def view_item(view: NSView) -> NSMenuItem:
-    it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("", None, "")
-    it.setView_(view)
-    return it
-
-
+# ---------- AppKit helpers ----------
 def symbol(name: str, size: float = 15) -> NSImage | None:
     img = NSImage.imageWithSystemSymbolName_accessibilityDescription_(name, "Solar Charger for Rivian")
     if img is None:
@@ -372,18 +409,42 @@ class Controller(NSObject):
         self.busy = False
         self.snap = {"reachable": True, "on": False, "status": {}}
         self.polling = False
+        self.loaded = False
         self.item = NSStatusBar.systemStatusBar().statusItemWithLength_(NSVariableStatusItemLength)
-        self.menu = NSMenu.alloc().init()
-        self.menu.setAutoenablesItems_(False)
-        self.menu.setDelegate_(self)
-        self.item.setMenu_(self.menu)
+        btn = self.item.button()
+        btn.setTarget_(self)
+        btn.setAction_("togglePopover:")
+
+        conf = WKWebViewConfiguration.alloc().init()
+        ucc = WKUserContentController.alloc().init()
+        ucc.addScriptMessageHandler_name_(self, "app")
+        conf.setUserContentController_(ucc)
+        self.web = WKWebView.alloc().initWithFrame_configuration_(NSMakeRect(0, 0, WIDTH, 480), conf)
+        self.web.setValue_forKey_(False, "drawsBackground")  # let the popover's glass show through
+        self.web.setNavigationDelegate_(self)
+        self.web.loadFileURL_allowingReadAccessToURL_(NSURL.fileURLWithPath_(POPOVER),
+                                                      NSURL.fileURLWithPath_(HERE))
+        vc = NSViewController.alloc().init()
+        vc.setView_(self.web)
+        self.popover = NSPopover.alloc().init()
+        self.popover.setContentViewController_(vc)
+        self.popover.setContentSize_(NSMakeSize(WIDTH, 480))
+        self.popover.setBehavior_(1)  # transient: closes on a click outside
+        self.popover.setAnimates_(True)
+
         self.drawIcon()
         self.poll_(None)
         NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
             30, self, "poll:", None, True)
+        NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+            10, self, "pollIfOpen:", None, True)
         return self
 
     # fetch state off the main thread, then redraw
+    def pollIfOpen_(self, _):
+        if self.popover.isShown():
+            self.poll_(None)
+
     def poll_(self, _):
         if self.polling:
             return
@@ -401,6 +462,7 @@ class Controller(NSObject):
             def done():
                 self.snap, self.polling = snap, False
                 self.drawIcon()
+                self.render()
             AppHelper.callAfter(done)
         threading.Thread(target=work, daemon=True).start()
 
@@ -426,106 +488,70 @@ class Controller(NSObject):
         btn.setAppearsDisabled_(not on or not reach)
         btn.setToolTip_(f"Solar Charger for Rivian: {summary(s, on, reach)}")
 
-    # rebuild the menu each time it opens
-    def menuNeedsUpdate_(self, menu):
-        on, s, reach = self.snap["on"], self.snap["status"], self.snap["reachable"]
+    # the popover
+    @objc.python_method
+    def render(self):
+        if not self.loaded:
+            return
+        js = f"render({json.dumps(view(self.snap, self.busy))})"
+        self.web.evaluateJavaScript_completionHandler_(js, None)
+
+    def webView_didFinishNavigation_(self, web, nav):
+        web.evaluateJavaScript_completionHandler_(f"setIcons({json.dumps(icon_masks())})", None)
+        self.loaded = True
+        self.render()
+
+    def togglePopover_(self, sender):
+        if self.popover.isShown():
+            self.popover.performClose_(None)
+            return
+        NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+        btn = self.item.button()
+        self.popover.showRelativeToRect_ofView_preferredEdge_(btn.bounds(), btn, 1)  # below the icon
+        self.render()
         self.poll_(None)
+        s = self.snap["status"]
         # While the service is off nothing refreshes the numbers, so opening the
-        # menu runs a quick read-only check when they're over 5 minutes old.
-        if reach and not on and not self.busy and stale(s.get("checked_at"), 300):
+        # popover runs a quick read-only check when they're over 5 minutes old.
+        if self.snap["reachable"] and not self.snap["on"] and not self.busy and stale(s.get("checked_at"), 300):
             self.run_in_background(f"cd {HERE} && .venv/bin/python solar_charger.py --dry-run --once")
-        menu.removeAllItems()
 
-        # Header: title, switch, one line of status
-        line = summary(s, on, reach)
-        if reach and stale(s.get("checked_at"), 600) and s.get("checked_at"):
-            line += f" · {updated_text(s['checked_at']).lower()}"
-        head = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, 48))
-        head.addSubview_(text("Solar Charger for Rivian", PAD, 23, 200, 18, 13, NSFontWeightBold))
-        head.addSubview_(text(line, PAD, 6, WIDTH - PAD - 70, 16, 12, secondary=True))
-        sw = ToggleView.alloc().initWithFrame_(NSMakeRect(WIDTH - PAD - 54, 12, 54, 24))
-        sw.on = on
-        sw.enabled = reach and not self.busy
-        sw.callback = lambda _on: self.switchFlipped_(None)
-        head.addSubview_(sw)
-        menu.addItem_(view_item(head))
+    def userContentController_didReceiveScriptMessage_(self, ucc, message):
+        body = message.body()
+        msg = str(body["msg"])
+        if msg.startswith("height:"):
+            h = min(int(msg[7:]), 760)
+            self.popover.setContentSize_(NSMakeSize(WIDTH, h))
+            return
+        if msg == "more":
+            self.showMore(float(body["x"]), float(body["y"]))
+            return
+        self.popover.performClose_(None)
+        if msg == "toggle":
+            AppHelper.callAfter(self.toggle_, None)
+        elif msg == "settings":
+            AppHelper.callAfter(self.showSettings)
+        elif msg == "about":
+            AppHelper.callAfter(self.about_, None)
+        elif msg.startswith("signin:"):
+            open_signin(msg[7:])
 
-        if reach and "solar_w" in s:
-            menu.addItem_(NSMenuItem.separatorItem())
-            # Energy: four columns, value over caption
-            grid = s["grid_w"]
-            stats = [(watts(s["solar_w"]), "Solar"), (watts(s["home_w"]), "Home"),
-                     (watts(abs(grid)), "From grid" if grid >= 50 else "To grid" if grid <= -50 else "Grid"),
-                     (f"{s['powerwall']:.0f}%", "Powerwalls")]
-            ev = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, 44))
-            col = (WIDTH - 2 * PAD) / len(stats)
-            for i, (val, cap) in enumerate(stats):
-                x = PAD + i * col
-                ev.addSubview_(text(val, x, 20, col, 18, 13, NSFontWeightMedium, align=NSTextAlignmentCenter))
-                ev.addSubview_(text(cap, x, 4, col, 15, 11, secondary=True, align=NSTextAlignmentCenter))
-            menu.addItem_(view_item(ev))
-
-            fc = forecast_line(s)
-            if fc:
-                fv = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, 24))
-                img = symbol(fc[0], 12)
-                if img is not None:
-                    iv = NSImageView.imageViewWithImage_(img)
-                    iv.setFrame_(NSMakeRect(PAD, 4, 16, 16))
-                    iv.setContentTintColor_(NSColor.secondaryLabelColor())
-                    fv.addSubview_(iv)
-                fv.addSubview_(text(fc[1], PAD + 22, 4, WIDTH - 2 * PAD - 22, 16, 12, secondary=True))
-                menu.addItem_(view_item(fv))
-
-            # Vehicles: name, battery bar, percent (green bolt while charging)
-            cars = s.get("cars") or []
-            if cars:
-                menu.addItem_(NSMenuItem.separatorItem())
-            for c in cars:
-                charging = bool(c.get("charging") and on)
-                row = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, 34))
-                icon = CircleIcon.alloc().initWithFrame_(NSMakeRect(PAD - 1, 4, 26, 26))
-                icon.symbol_name = "bolt.car.fill" if charging else "car.side.fill"
-                icon.active = charging
-                row.addSubview_(icon)
-                row.addSubview_(text(c["name"], PAD + 34, 8, WIDTH - PAD - 34 - 90, 18, 13))
-                row.addSubview_(text(f"{c['battery']:.0f}%", WIDTH - PAD - 80, 8, 44, 18, 13,
-                                     secondary=True, align=NSTextAlignmentRight))
-                img = symbol(battery_symbol(c["battery"], charging), 13)
-                if img is not None:
-                    iv = NSImageView.imageViewWithImage_(img)
-                    iv.setFrame_(NSMakeRect(WIDTH - PAD - 32, 8, 32, 18))
-                    iv.setContentTintColor_(NSColor.secondaryLabelColor())
-                    row.addSubview_(iv)
-                row.setToolTip_(f"{c['name']}: {c['battery']:.0f}%, limit {c['limit']:.0f}%"
-                                + (", charging" if charging else ""))
-                menu.addItem_(view_item(row))
-            for label_, value in (today_rows(s) if on else []):
-                tv = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, 24))
-                tv.addSubview_(text(label_, PAD, 4, 200, 16, 12, secondary=True))
-                tv.addSubview_(text(value, WIDTH - PAD - 80, 4, 80, 16, 12, secondary=True,
-                                    align=NSTextAlignmentRight))
-                menu.addItem_(view_item(tv))
-
-        menu.addItem_(NSMenuItem.separatorItem())
+    @objc.python_method
+    def showMore(self, x, y):
+        reach, on = self.snap["reachable"], self.snap["on"]
+        m = NSMenu.alloc().init()
+        m.setAutoenablesItems_(False)
         for title, action, enabled in (
-                ("Settings…", "openSettings:", reach),
                 ("Show Log", "showLog:", reach),
+                ("Check Now", "checkNow:", reach and not self.busy),
                 ("Restore Original Schedules…", "restore:", reach and not on and not self.busy)):
-            it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-                title, action, {"openSettings:": ",", "showLog:": "l"}.get(action, ""))
+            it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, "")
             it.setTarget_(self)
             it.setEnabled_(enabled)
-            menu.addItem_(it)
-        menu.addItem_(NSMenuItem.separatorItem())
-        about = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("About Solar Charger for Rivian", "about:", "")
-        about.setTarget_(self)
-        menu.addItem_(about)
-
-    def switchFlipped_(self, sender):
-        # Close the menu first, then ask; the switch snaps back if the answer is Cancel.
-        self.menu.cancelTracking()
-        AppHelper.callAfter(self.toggle_, sender)
+            m.addItem_(it)
+        if not self.web.isFlipped():
+            y = self.web.bounds().size.height - y
+        m.popUpMenuPositioningItem_atLocation_inView_(None, NSMakePoint(x, y + 4), self.web)
 
     # actions
     def toggle_(self, _):
@@ -555,6 +581,7 @@ class Controller(NSObject):
                 self.poll_(None)
             AppHelper.callAfter(done)
         self.busy = True
+        self.render()
         threading.Thread(target=work, daemon=True).start()
 
     def checkNow_(self, _):
@@ -566,10 +593,6 @@ class Controller(NSObject):
                    "Restore"):
             self.run_in_background(f"cd {HERE} && .venv/bin/python solar_charger.py --restore",
                                    "Couldn't restore the schedules")
-
-    def openSettings_(self, _):
-        self.menu.cancelTracking()
-        AppHelper.callAfter(self.showSettings)
 
     @objc.python_method
     def showSettings(self):

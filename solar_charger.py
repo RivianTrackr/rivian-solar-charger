@@ -89,6 +89,7 @@ class Charger:
         self.today = {"day": "", "solar_kwh": 0.0, "grid_kwh": 0.0}
         self.restored: dict[str, list] = {}           # per car id: what the last restore left on the car
         self.tally_at = 0.0
+        self.rate0: dict[str, tuple] = {}   # per car name: (time, battery) when charging started
         self.sun: dict | None = None
         self.sun_data: dict | None = None   # raw forecast, re-summarized every check
         self.sun_at = 0.0
@@ -244,6 +245,15 @@ class Charger:
             log.warning("forecast unreadable (%s)", e)
             self.sun = None
 
+    def charge_rate(self, car) -> float | None:
+        """Battery % per hour since this charge started, once it's measurable (10+ min, 1%+)."""
+        if not car.charging:
+            self.rate0.pop(car.name, None)
+            return None
+        t0, b0 = self.rate0.setdefault(car.name, (time.time(), car.battery))
+        hours, gained = (time.time() - t0) / 3600, car.battery - b0
+        return round(gained / hours, 1) if hours >= 1 / 6 and gained >= 1 else None
+
     def tally(self, cars: list, now: datetime) -> None:
         """Energy into the cars since the last check, estimated from the amps we set
         (about 250 W per amp) for each car that reports charging."""
@@ -297,7 +307,9 @@ class Charger:
             car = Car(v["name"], "active" in c["state"], float(c["battery"]), float(c["limit"] or 100))
             cars.append(car)
             status_cars.append({"name": car.name, "battery": round(car.battery, 1), "limit": car.limit,
-                                "charging": car.charging, "state": c["state"]})
+                                "charging": car.charging, "state": c["state"],
+                                "plugged": c["state"] not in ("", "charging_disconnected"),
+                                "pct_per_h": self.charge_rate(car)})
         if not cars:
             return
 
@@ -325,7 +337,8 @@ class Charger:
         self.write_status(
             mode=d.mode, amps=d.amps, reason=d.reason, targets=d.targets, solar_w=round(p["solar"]),
             home_w=round(p["load"]), grid_w=round(p["site"]), powerwall=round(pw_level, 1),
-            surplus_w=round(d.surplus_w), cars=status_cars, sun=self.sun, today=self.today)
+            surplus_w=round(d.surplus_w), cars=status_cars, sun=self.sun, today=self.today,
+            grid=grid or "UP", hold=hold)
 
     async def apply(self, mode: str, amps: int, targets: list[str], now: datetime) -> bool:
         mins = now.hour * 60 + now.minute

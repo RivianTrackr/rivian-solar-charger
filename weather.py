@@ -28,7 +28,15 @@ def summarize(data: dict, now: datetime) -> dict:
     i = dates.index(today) if today in dates else None
     rise = data["daily"].get("sunrise", [None] * len(dates))[i] if i is not None else None
     sset = data["daily"].get("sunset", [None] * len(dates))[i] if i is not None else None
+    def hourly(day):  # minutes of sun in each hour, 0 to 23
+        mins = [0] * 24
+        for t, s in zip(h["time"], h["sunshine_duration"]):
+            if day and t.startswith(day) and s is not None:
+                mins[int(t[11:13])] = round(s / 60)
+        return mins
     return {"sun_left_today_h": round(left, 1),
+            "hourly_today": hourly(today),
+            "hourly_tomorrow": hourly(tomorrow),
             "sunrise": rise[11:16] if rise else None,   # "07:14", local time
             "sunset": sset[11:16] if sset else None,
             "sun_today_h": round((d.get(today) or 0) / 3600, 1),
