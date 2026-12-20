@@ -2,6 +2,17 @@
 
 Everything that's changed, newest first. Versions before 1.0.0 were private builds, before the repo went public.
 
+## 1.5.0 (2026-12-19)
+
+### Added
+- One-line installer (`install.sh`) that walks through setup in plain language: downloads the app, sets up Python (fetching one with uv if needed, no admin password), signs in to Rivian and Tesla, looks up your home from a city or ZIP code, starts the menu bar app, and runs a read-only check. Running it again updates the app and keeps your settings. `install.sh --uninstall` removes it and gives each car its own schedule back.
+- `--set-home PLACE` looks up a city or ZIP code and saves it as home.
+
+### Changed
+- `setup.sh` is replaced by `install.sh`.
+- `signin.sh` exits with an error when a sign-in doesn't finish.
+- Installing a login item retries for a few seconds if the old one hasn't stopped yet.
+
 ## 1.4.0 (2026-12-19)
 
 ### Changed

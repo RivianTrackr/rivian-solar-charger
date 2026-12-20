@@ -22,7 +22,8 @@ async def main():
     print("Rivian signed in.")
 asyncio.run(main())
 PY
-  .venv/bin/python solar_charger.py --add-vehicles
+  [[ $? == 0 ]] || exit 1
+  .venv/bin/python solar_charger.py --add-vehicles || exit 1
 fi
 
 if [[ $which == tesla || $which == both ]]; then
@@ -30,7 +31,10 @@ if [[ $which == tesla || $which == both ]]; then
   read "temail?Tesla account email${current:+ [$current]}: "
   temail=${temail:-$current}
   print -r -- "$temail" > .secrets/tesla_email; chmod 600 .secrets/tesla_email
+  before=$(stat -f %m .secrets/.pypowerwall.auth 2>/dev/null)
   PW_AUTH_PATH="$PWD/.secrets" .venv/bin/python -m pypowerwall setup -cloud -email "$temail"
+  after=$(stat -f %m .secrets/.pypowerwall.auth 2>/dev/null)
+  [[ -n $after && $after != $before ]] || { echo "Tesla sign-in didn't finish."; exit 1; }
 fi
 
 if [[ -n $SOLAR_SIGNIN_WINDOW ]]; then

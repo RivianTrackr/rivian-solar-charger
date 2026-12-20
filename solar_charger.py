@@ -507,6 +507,33 @@ async def fetch_vehicles() -> list[dict]:
     return out
 
 
+def set_home(place: str) -> int:
+    """Look up a place with Open-Meteo's free geocoder and save it as home_location."""
+    import urllib.parse
+    import urllib.request
+    url = ("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name="
+           + urllib.parse.quote(place))
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "solar-charger"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            hit = (json.load(r).get("results") or [None])[0]
+    except Exception as e:
+        print(f"Couldn't look that up ({e}).")
+        return 1
+    if not hit:
+        print(f"Couldn't find {place}. Try the nearest city.")
+        return 1
+    src = CONFIG_FILE if os.path.exists(CONFIG_FILE) else os.path.join(HERE, "config.example.json")
+    cfg = json.load(open(src))
+    cfg["home_location"] = {"latitude": round(hit["latitude"], 2), "longitude": round(hit["longitude"], 2)}
+    tmp = CONFIG_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
+    os.replace(tmp, CONFIG_FILE)
+    print("Home set to " + ", ".join(x for x in (hit.get("name"), hit.get("admin1"), hit.get("country")) if x) + ".")
+    return 0
+
+
 def add_vehicles(found: list[dict]) -> None:
     """Merge the account's vehicles into config.json (made from the example if missing).
     Cars already there keep their name and on/off setting."""
@@ -531,11 +558,14 @@ def main() -> None:
     ap.add_argument("--restore", action="store_true")
     ap.add_argument("--list-vehicles", action="store_true", help="print your vehicle ids for config.json")
     ap.add_argument("--add-vehicles", action="store_true", help="add your vehicles to config.json")
+    ap.add_argument("--set-home", metavar="PLACE", help="look up a city or address and save it as home")
     a = ap.parse_args()
     if a.list_vehicles:
         for v in asyncio.run(fetch_vehicles()):
             print(json.dumps(v, ensure_ascii=False))
         return
+    if a.set_home:
+        raise SystemExit(set_home(a.set_home))
     if a.add_vehicles:
         add_vehicles(asyncio.run(fetch_vehicles()))
         return

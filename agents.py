@@ -11,6 +11,7 @@ import os
 import plistlib
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PY = os.path.join(HERE, ".venv", "bin", "python")
@@ -48,7 +49,11 @@ def install(kind: str, remote: str | None = None) -> None:
     launchctl("bootout", f"gui/{os.getuid()}/{label}")
     with open(path, "wb") as f:
         plistlib.dump(data, f)
-    if launchctl("bootstrap", f"gui/{os.getuid()}", path):
+    for attempt in range(10):  # a just-stopped agent can take a moment to go away
+        if not launchctl("bootstrap", f"gui/{os.getuid()}", path):
+            break
+        time.sleep(1)
+    else:
         raise SystemExit(f"launchctl couldn't load {path}")
     print(f"installed {label}")
 

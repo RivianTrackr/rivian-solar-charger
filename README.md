@@ -27,23 +27,31 @@ It comes with a native macOS menu bar app to watch it, switch it on or off, and 
 - A Rivian, and a home charger that the car's charging schedule controls. It was built with the Rivian Wall Charger and tested with an R1S and an R2.
 - Turn off **clean energy / smart charging for home** in the Rivian app for the cars you charge this way, so the two don't fight.
 
-## Setup
+## Install
+
+On the Mac that stays home, open **Terminal** (in Applications, Utilities) and paste this line:
 
 ```bash
-git clone https://github.com/RivianTrackr/rivian-solar-charger.git
-cd rivian-solar-charger
-./setup.sh
+/bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/RivianTrackr/rivian-solar-charger/main/install.sh)"
 ```
 
-`setup.sh` creates a Python environment, signs you in to Rivian and Tesla (passwords stay in the Terminal window and are never saved, only session tokens go in `.secrets/`), adds your cars to `config.json`, and starts the menu bar app.
+The installer walks you through six steps in plain language, in about 5 minutes:
 
-Then open the menu, choose **Settings…**, and on the **Home** tab set your home location (type a city and press Find, or enter latitude and longitude). It's used for the sun forecast. That tab also shows whether Rivian and Tesla are signed in, with buttons to sign in again when a session expires.
+1. Downloads the app to a `solar-charger` folder in your home folder.
+2. Sets up Python. If your Mac doesn't have a recent one, it offers to fetch one with [uv](https://docs.astral.sh/uv/), kept inside your home folder. No admin password needed.
+3. Signs you in to Rivian (your password stays hidden, and Rivian texts you a code). It adds your cars.
+4. Signs you in to Tesla through your web browser.
+5. Asks for your city or ZIP code, for the sun forecast.
+6. Starts the menu bar app, and runs one read-only check to show it can see your solar and cars.
 
-Try a read-only check, then turn it on from the menu bar switch:
+Passwords are never saved. Only the session tokens Rivian and Tesla hand back are kept, in `solar-charger/.secrets/`.
 
-```bash
-.venv/bin/python solar_charger.py --dry-run --once
-```
+When it's done, turn off smart charging for home in the Rivian app, then click the sun icon in the menu bar and switch it on.
+
+- **Update:** run the same line again. Your settings and sign-ins are kept.
+- **Remove:** `~/solar-charger/install.sh --uninstall` gives each car its own schedule back and removes the login items.
+
+Prefer git? Clone the repo anywhere and run `./install.sh` inside it.
 
 ## Menu bar
 
