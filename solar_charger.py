@@ -339,37 +339,56 @@ class Charger:
 
     # ---------- Powerwall hold ----------
     async def hold_powerwalls(self, want: bool, pw_level: float | None = None) -> None:
-        """While a car charges from the grid, raise the Powerwall backup reserve to the current
-        level so the batteries don't discharge into the car; put the reserve back afterwards.
-        The held level is rounded down so a grid-charging-enabled system doesn't buy power
-        to fill the Powerwalls up to it."""
+        """While a car charges from the grid, keep the Powerwalls out of it: switch them to
+        Backup-only mode (they don't discharge while the grid is up) with grid charging off
+        (so they don't refill from the grid), and put both back afterwards.
+        A raised backup reserve isn't enough: a Powerwall 3 was seen discharging below it.
+        Holds saved by older versions may also carry a reserve to put back."""
         held = None
         if os.path.exists(PW_HOLD_FILE):
             try:
                 held = json.load(open(PW_HOLD_FILE))
             except ValueError:
                 held = None
-        if want and not held and pw_level is not None:
-            original = await asyncio.to_thread(self.pw.get_reserve, True, True)
-            if original is None:
-                return
-            target = int(pw_level)
-            if target <= original + 1:
-                return  # already at or near the reserve, the Powerwalls won't discharge much
+        if want and pw_level is not None and (not held or "mode" not in held):
             if self.dry:
-                log.info("DRY RUN, would hold the Powerwalls: reserve %.0f%% -> %d%%", original, target)
+                log.info("DRY RUN, would hold the Powerwalls in Backup-only mode")
                 return
-            res = await asyncio.to_thread(self.pw.set_reserve, target)
-            log.info("holding the Powerwalls for grid charging: reserve %.0f%% -> %d%% (%s)",
-                     original, target, json.dumps(res)[:200])
-            write_private(PW_HOLD_FILE, {"original": round(original), "held": target})
+            held = dict(held or {})
+            mode = await asyncio.to_thread(self.pw.get_mode, True)
+            if mode and mode != "backup":
+                res = await asyncio.to_thread(self.pw.set_mode, "backup")
+                log.info("holding the Powerwalls: mode %s -> backup (%s)", mode, json.dumps(res)[:200])
+                if res is None:
+                    return
+            held["mode"] = mode or "self_consumption"
+            write_private(PW_HOLD_FILE, held)
+            # Backup-only mode refills the Powerwalls from the grid; keep that for the sun.
+            gc = await asyncio.to_thread(self.pw.get_grid_charging)
+            if gc:
+                res = await asyncio.to_thread(self.pw.set_grid_charging, False)
+                log.info("holding the Powerwalls: grid charging off (%s)", json.dumps(res)[:200])
+                if res is not None:
+                    held["grid_charging"] = True
+                    write_private(PW_HOLD_FILE, held)
         elif not want and held:
             if self.dry:
                 return
-            res = await asyncio.to_thread(self.pw.set_reserve, held["original"])
-            log.info("released the Powerwalls: reserve back to %s%% (%s)", held["original"],
-                     json.dumps(res)[:200])
-            if res is not None:
+            ok = True
+            if held.get("mode") and held["mode"] != "backup":
+                res = await asyncio.to_thread(self.pw.set_mode, held["mode"])
+                log.info("released the Powerwalls: mode back to %s (%s)", held["mode"], json.dumps(res)[:200])
+                ok = res is not None
+            if held.get("grid_charging"):
+                res = await asyncio.to_thread(self.pw.set_grid_charging, True)
+                log.info("released the Powerwalls: grid charging back on (%s)", json.dumps(res)[:200])
+                ok = ok and res is not None
+            if "original" in held:
+                res = await asyncio.to_thread(self.pw.set_reserve, held["original"])
+                log.info("released the Powerwalls: reserve back to %s%% (%s)", held["original"],
+                         json.dumps(res)[:200])
+                ok = ok and res is not None
+            if ok:
                 os.remove(PW_HOLD_FILE)
 
     async def fall_back(self, why: str) -> None:

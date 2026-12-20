@@ -12,7 +12,7 @@ It comes with a native macOS menu bar app to watch it, switch it on or off, and 
 
 - **Extra solar:** once the Powerwalls reach a level you pick (95% by default) and there's enough surplus for at least 8 A, a plugged-in car charges at `surplus ÷ 250 W` amps, up to 48 A. Amps drop right away when a cloud passes and rise at most every 2 minutes. Charging stops after 5 low checks, or when the Powerwalls drop below 85%.
 - **Sun forecast** (Open-Meteo, free, no key): on a sunny day, with 4 or more hours of sun still to come, it starts at a lower Powerwall level (70%), because the sun will fill them anyway. Once no more sun is expected today, and until sunrise, every car charges to its own limit, so you wake up with a full car.
-- **Grid, not Powerwalls:** while a car charges from the grid, it raises the Powerwall backup reserve to the current level, so the batteries don't empty into the car, and puts the reserve back afterwards.
+- **Grid, not Powerwalls:** while a car charges from the grid, it switches the Powerwalls to Backup-only mode with grid charging off, so they neither empty into the car nor refill from the grid, then puts both back. (A raised backup reserve wasn't enough: a Powerwall 3 kept discharging below it.)
 - **Both cars, one charger:** every car below its limit gets the same schedule window, and only the one that's plugged in draws power. If two ever draw at once, only the emptier one keeps its window.
 - **Waiting:** while it waits for the sun, it keeps a 1-minute schedule window 2 hours ahead, so a plugged-in car doesn't start on its own.
 - **Safety:** on stop, a sign-in problem, or 15 minutes without Tesla data, it gives each car back the schedule it had (saved on the first run in `.secrets/`).

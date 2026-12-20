@@ -188,8 +188,8 @@ class SettingsWindow(NSObject):
             [empty, note(f"Sunny means {w['sunny_hours']} or more hours of sun still to come. On those days "
                          "charging pauses 10% below the sunny start. Once no more sun is expected "
                          "today, and until sunrise, each car charges to its own limit "
-                         "at the backup amps below. To keep the Powerwalls out of it, their backup reserve "
-                         "is raised to their current level while a car charges, then put back.")],
+                         "at the backup amps below. To keep the Powerwalls out of it, they switch to "
+                         "Backup-only with grid charging off while a car charges, then back.")],
             [section("Charging speed"), empty],
             [label("Lowest"), self.min_a.view],
             [label("Highest"), self.max_a.view],
