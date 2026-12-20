@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Rivian solar charger installer. Run it in Terminal on the Mac that stays home:
+# Solar Charger for Rivian installer. Run it in Terminal on the Mac that stays home:
 #
 #   /bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/RivianTrackr/rivian-solar-charger/main/install.sh)"
 #
@@ -31,7 +31,7 @@ pause() { read "?${D}Press Return to continue.${N} " </dev/tty; }
 #   /bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/RivianTrackr/rivian-solar-charger/main/install.sh)" - --uninstall
 if [[ $1 == --uninstall ]]; then
   [[ -f "${0:A:h}/solar_charger.py" ]] && DIR="${0:A:h}"
-  step "Removing the Rivian solar charger"
+  step "Removing Solar Charger for Rivian"
   U="gui/$(id -u)"
   # Stopping the service gives each car its own charging schedule back and returns the
   # Powerwalls to their normal settings. Give it a moment to finish.
@@ -66,7 +66,7 @@ fi
 [[ $(uname) == Darwin ]] || fail "This runs on a Mac."
 
 clear 2>/dev/null || true
-say "${B}Rivian solar charger${N}"
+say "${B}Solar Charger for Rivian${N}"
 say
 say "This charges your Rivian from extra Tesla solar, and fills it up after sunset"
 say "when the sun won't. It runs on this Mac, so pick a Mac that stays on at home."

@@ -1,4 +1,4 @@
-"""Settings window for the Solar Charger menu bar extra, in the style of System Settings:
+"""Settings window for the Solar Charger for Rivian menu bar extra, in the style of System Settings:
 toolbar tabs, grouped rows with the label on the left and the control on the right, and
 changes that save as you make them."""
 from __future__ import annotations

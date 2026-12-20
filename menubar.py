@@ -1,4 +1,4 @@
-"""Solar Charger menu bar extra: a native macOS menu with SF Symbols.
+"""Solar Charger for Rivian menu bar extra: a native macOS menu with SF Symbols.
 
 Shows what the service is doing, live energy and car readings, and lets you
 turn the service on or off, run a read-only check, open the log, or put the
@@ -222,7 +222,7 @@ def notify_alert(s: dict) -> None:
         f.write(alert)
     if alert:
         esc = alert.replace("\\", "\\\\").replace('"', '\\"')
-        subprocess.run(["osascript", "-e", f'display notification "{esc}" with title "Solar Charging" '
+        subprocess.run(["osascript", "-e", f'display notification "{esc}" with title "Solar Charger for Rivian" '
                         f'sound name "Funk"'], capture_output=True, timeout=10)
 
 
@@ -346,7 +346,7 @@ def view_item(view: NSView) -> NSMenuItem:
 
 
 def symbol(name: str, size: float = 15) -> NSImage | None:
-    img = NSImage.imageWithSystemSymbolName_accessibilityDescription_(name, "Solar Charger")
+    img = NSImage.imageWithSystemSymbolName_accessibilityDescription_(name, "Solar Charger for Rivian")
     if img is None:
         return None
     cfg = NSImageSymbolConfiguration.configurationWithPointSize_weight_(size, 0.0)
@@ -424,7 +424,7 @@ class Controller(NSObject):
         else:
             btn.setTitle_("☀")
         btn.setAppearsDisabled_(not on or not reach)
-        btn.setToolTip_(f"Solar Charger: {summary(s, on, reach)}")
+        btn.setToolTip_(f"Solar Charger for Rivian: {summary(s, on, reach)}")
 
     # rebuild the menu each time it opens
     def menuNeedsUpdate_(self, menu):
@@ -441,7 +441,7 @@ class Controller(NSObject):
         if reach and stale(s.get("checked_at"), 600) and s.get("checked_at"):
             line += f" · {updated_text(s['checked_at']).lower()}"
         head = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, WIDTH, 48))
-        head.addSubview_(text("Solar Charging", PAD, 23, 200, 18, 13, NSFontWeightBold))
+        head.addSubview_(text("Solar Charger for Rivian", PAD, 23, 200, 18, 13, NSFontWeightBold))
         head.addSubview_(text(line, PAD, 6, WIDTH - PAD - 70, 16, 12, secondary=True))
         sw = ToggleView.alloc().initWithFrame_(NSMakeRect(WIDTH - PAD - 54, 12, 54, 24))
         sw.on = on
@@ -518,7 +518,7 @@ class Controller(NSObject):
             it.setEnabled_(enabled)
             menu.addItem_(it)
         menu.addItem_(NSMenuItem.separatorItem())
-        about = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("About Solar Charging", "about:", "")
+        about = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("About Solar Charger for Rivian", "about:", "")
         about.setTarget_(self)
         menu.addItem_(about)
 
@@ -530,18 +530,18 @@ class Controller(NSObject):
     # actions
     def toggle_(self, _):
         if self.snap["on"]:
-            if not confirm("Turn off Solar Charging?",
+            if not confirm("Turn off Solar Charger for Rivian?",
                            f"{car_names()} go back to their original charging schedules.", "Turn Off"):
                 return
             cmd = f"cd {HERE} && .venv/bin/python agents.py uninstall service"
         else:
-            if not confirm("Turn on Solar Charging?",
+            if not confirm("Turn on Solar Charger for Rivian?",
                            f"Whichever car is plugged in charges from extra solar once the Powerwalls "
                            f"reach {CFG['pw_start_percent']}%. For each car you charge from solar, turn off "
                            f"clean energy charging for home in the Rivian app first.", "Turn On"):
                 return
             cmd = f"cd {HERE} && .venv/bin/python agents.py install service"
-        self.run_in_background(cmd, "Couldn't change Solar Charging")
+        self.run_in_background(cmd, "Couldn't change Solar Charger for Rivian")
 
     @objc.python_method
     def run_in_background(self, cmd: str, fail_title: str | None = None):
@@ -562,7 +562,7 @@ class Controller(NSObject):
 
     def restore_(self, _):
         if confirm("Restore original schedules?",
-                   f"{car_names()} get back the charging schedules they had before Solar Charging.",
+                   f"{car_names()} get back the charging schedules they had before Solar Charger for Rivian.",
                    "Restore"):
             self.run_in_background(f"cd {HERE} && .venv/bin/python solar_charger.py --restore",
                                    "Couldn't restore the schedules")
@@ -607,12 +607,12 @@ class Controller(NSObject):
         add("\n")
         add("Unofficial. Not affiliated with Rivian or Tesla.", muted=True)
 
-        icon = NSImage.imageWithSystemSymbolName_accessibilityDescription_("sun.max.fill", "Solar Charging")
+        icon = NSImage.imageWithSystemSymbolName_accessibilityDescription_("sun.max.fill", "Solar Charger for Rivian")
         if icon is not None:
             cfg = NSImageSymbolConfiguration.configurationWithPointSize_weight_(64, 0.0)
             pal = NSImageSymbolConfiguration.configurationWithPaletteColors_([NSColor.systemOrangeColor()])
             icon = icon.imageWithSymbolConfiguration_(cfg.configurationByApplyingConfiguration_(pal))
-        opts = {"ApplicationName": "Solar Charging", "ApplicationVersion": __version__, "Version": "",
+        opts = {"ApplicationName": "Solar Charger for Rivian", "ApplicationVersion": __version__, "Version": "",
                 "Copyright": "© 2026 RivianTrackr. MIT License.", "Credits": credits}
         if icon is not None:
             opts["ApplicationIcon"] = icon

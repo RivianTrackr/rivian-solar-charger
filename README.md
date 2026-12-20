@@ -1,8 +1,8 @@
-# Rivian solar charger
+# Solar Charger for Rivian
 
-By [RivianTrackr](https://riviantrackr.com).
+Charge your Rivian from extra solar, with Tesla Powerwall. By [RivianTrackr](https://riviantrackr.com).
 
-Charge your Rivian from extra Tesla solar, and have it full by morning anyway.
+It sends your Rivian the solar your Powerwalls would otherwise export, then fills the car from the grid after sunset if the sun fell short, so it's full by morning anyway. A free, open source Mac app with a menu bar icon.
 
 A small service for a Mac at home. Every minute it reads your solar, home use and Powerwall level from Tesla, and your cars' battery from Rivian. It then steers charging through the cars' own **charging schedules**, so it needs no phone key or Bluetooth, and nothing is installed in the car or the charger.
 
