@@ -2,6 +2,11 @@
 
 New features get a minor version (1.1.0). Fixes and polish get a patch version (1.0.1).
 
+## 1.0.1 (2026-12-21)
+
+### Fixed
+- Alerts show the app icon instead of Python's rocket.
+
 ## 1.0.0 (2026-12-21)
 
 The first public release.

@@ -395,9 +395,18 @@ def symbol(name: str, size: float = 15) -> NSImage | None:
     return img
 
 
+def alert() -> NSAlert:
+    """An alert with the app's icon. Without one it shows the Python launcher's rocket."""
+    a = NSAlert.alloc().init()
+    icon = NSImage.alloc().initWithContentsOfFile_(ICON)
+    if icon is not None:
+        a.setIcon_(icon)
+    return a
+
+
 def inform(title: str, text: str) -> None:
     NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
-    a = NSAlert.alloc().init()
+    a = alert()
     a.setMessageText_(title)
     a.setInformativeText_(text)
     a.runModal()
@@ -405,7 +414,7 @@ def inform(title: str, text: str) -> None:
 
 def confirm(title: str, text: str, ok: str) -> bool:
     NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
-    a = NSAlert.alloc().init()
+    a = alert()
     a.setMessageText_(title)
     a.setInformativeText_(text)
     a.addButtonWithTitle_(ok)
