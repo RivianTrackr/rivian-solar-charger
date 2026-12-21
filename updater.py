@@ -59,7 +59,7 @@ def fetch(url: str) -> bytes:
 
 
 def latest() -> str:
-    """The latest published release's tag, like v1.4.0."""
+    """The latest published release's tag, like v1.0.0."""
     return json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases/latest"))["tag_name"]
 
 
