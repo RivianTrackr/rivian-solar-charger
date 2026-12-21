@@ -115,7 +115,7 @@ def save_config(cfg: dict) -> str | None:
         cfg = {**cfg, "vehicles": [{**v, "enabled": on.get(v["id"], v.get("enabled", True))}
                                    for v in current["vehicles"]]}
     data = base64.b64encode((json.dumps(cfg, indent=2) + "\n").encode()).decode()
-    r = sh(f"cd {HERE} && echo {data} | base64 -D > config.json.tmp && mv config.json.tmp config.json")
+    r = sh(f"cd {HERE} && umask 077 && echo {data} | base64 -D > config.json.tmp && mv config.json.tmp config.json")
     if r.returncode != 0:
         return f"Couldn't save on {REMOTE}." if REMOTE else "Couldn't save the settings."
     CFG.clear()

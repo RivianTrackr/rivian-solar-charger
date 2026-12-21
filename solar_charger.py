@@ -67,6 +67,22 @@ def setup_logging() -> None:
     logging.getLogger("pypowerwall").setLevel(logging.WARNING)
 
 
+def lock_down() -> None:
+    """Keep config, status and sign-ins readable by this user only. pypowerwall rewrites its
+    token file with group read, so this runs at every check."""
+    secrets = os.path.join(HERE, ".secrets")
+    paths = [CONFIG_FILE, STATUS_FILE, secrets]
+    if os.path.isdir(secrets):
+        paths += [os.path.join(secrets, n) for n in os.listdir(secrets)]
+    for p in paths:
+        try:
+            want = 0o700 if os.path.isdir(p) else 0o600
+            if os.stat(p).st_mode & 0o777 != want:
+                os.chmod(p, want)
+        except OSError:
+            pass
+
+
 def write_private(path: str, data) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -139,8 +155,7 @@ class Charger:
                   fallen_back=self.fallen_back)
         try:
             tmp = STATUS_FILE + ".tmp"
-            with open(tmp, "w") as f:
-                json.dump(kw, f, indent=1)
+            write_private(tmp, kw)
             os.replace(tmp, STATUS_FILE)
         except OSError as e:
             log.warning("could not write status: %s", e)
@@ -445,6 +460,7 @@ class Charger:
         log.info("started%s for %s", " (dry run)" if self.dry else "", names)
         try:
             while not stop.is_set():
+                lock_down()
                 try:
                     await self.check()
                 except (RivianUnauthenticated, RivianExpiredTokenError) as e:
@@ -472,9 +488,10 @@ class Charger:
 
 
 def sched_key(sched: list | None) -> list:
-    """A schedule list reduced to what matters, for telling whether it was changed."""
+    """The switched-on entries of a schedule list, for telling whether it was changed.
+    Rivian keeps switched-off entries that weren't sent, so they don't count."""
     return sorted((tuple(sorted(e.get("weekDays") or [])), e.get("startTime"), e.get("duration"),
-                   e.get("amperage"), bool(e.get("enabled"))) for e in (sched or []))
+                   e.get("amperage")) for e in (sched or []) if e.get("enabled"))
 
 
 def original_variants(sched: list) -> list[list]:

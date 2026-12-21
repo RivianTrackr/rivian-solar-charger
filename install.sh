@@ -118,6 +118,7 @@ fi
 ok "Python is ready."
 
 [[ -f config.json ]] || cp config.example.json config.json
+chmod 600 config.json
 
 # ---------- 3. Rivian ----------
 step "3 of 6  Sign in to Rivian"

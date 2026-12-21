@@ -2,6 +2,12 @@
 
 New features get a minor version (1.2.0). Fixes and polish get a patch version (1.2.1). Versions before 1.0.0 were private builds, before the repo went public.
 
+## 1.3.2 (2026-12-21)
+
+### Fixed
+- Settings, status and sign-in files are now readable by your user only. The Tesla sign-in file was being rewritten with group read, so the service now locks these down at every check, and the installer and Settings write them that way too.
+- A restart no longer re-saves a car's "original" schedule. Rivian keeps switched-off entries it wasn't sent, and that made every restart look like a change made in the Rivian app.
+
 ## 1.3.1 (2026-12-20)
 
 ### Fixed
