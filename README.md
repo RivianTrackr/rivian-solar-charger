@@ -31,7 +31,7 @@ It comes with a native macOS menu bar app to watch it, switch it on or off, and 
 
 ## What you need
 
-- A Mac that stays on at home (a Mac mini works well), with Python 3.11 or newer
+- A Mac that stays on at home (a Mac mini works well), with Python 3.11 or newer. Built and tested on macOS 27.
 - Tesla solar with Powerwalls, on a Tesla account
 - A Rivian, and a home charger that the car's charging schedule controls. It was built with the Rivian Wall Charger and tested with an R1S and an R2.
 - Turn off **clean energy / smart charging for home** in the Rivian app for the cars you charge this way, so the two don't fight.

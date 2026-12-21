@@ -32,7 +32,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LABEL = "local.solar-charger"  # agents.SERVICE
 STATUS = os.path.join(HERE, "status.json")
 LOG = os.path.join(HERE, "logs", "solar-charger.log")
-CFG = json.load(open(os.path.join(HERE, "config.json")))
+# A second Mac that only shows the menu has no config.json of its own: the example will do
+CFG = json.load(open(os.path.join(HERE, "config.json" if os.path.exists(os.path.join(HERE, "config.json"))
+                                  else "config.example.json")))
 POPOVER = os.path.join(HERE, "popover.html")
 ICON = os.path.join(HERE, "assets", "icon.png")
 WIDTH = 380

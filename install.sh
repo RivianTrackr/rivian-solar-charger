@@ -88,7 +88,11 @@ if [[ -f "${0:A:h}/solar_charger.py" && "${0:A:h}" != "$DIR" && -z $SOLAR_CHARGE
   DIR="${0:A:h}"   # run from a downloaded copy: install right there
 else
   mkdir -p "$DIR"
-  curl -fsSL "https://github.com/$REPO/archive/refs/heads/main.tar.gz" | tar -xz --strip-components 1 -C "$DIR"
+  # the latest release, or main if GitHub's API can't be reached
+  TAG=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
+        | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
+  REF=${TAG:+refs/tags/$TAG}
+  curl -fsSL "https://codeload.github.com/$REPO/tar.gz/${REF:-refs/heads/main}" | tar -xz --strip-components 1 -C "$DIR"
 fi
 cd "$DIR"
 chmod +x install.sh signin.sh
