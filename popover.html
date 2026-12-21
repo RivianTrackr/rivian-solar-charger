@@ -49,8 +49,6 @@
   .hero > :not(.sky){position:relative}
   .sun{position:absolute;right:-44px;top:-50px;width:160px;height:160px;border-radius:50%;
     background:radial-gradient(circle,#fff8dc 0 22%,rgba(255,241,190,.85) 28%,rgba(255,238,175,.4) 46%,rgba(255,236,170,0) 70%)}
-  .moon{position:absolute;right:-30px;top:-44px;width:140px;height:140px;border-radius:50%;
-    background:radial-gradient(circle,rgba(250,244,222,.5) 0 15%,rgba(250,244,222,.32) 19%,rgba(196,204,255,.14) 30%,rgba(196,204,255,0) 66%)}
   .star{position:absolute;width:2px;height:2px;border-radius:50%;background:#fff;opacity:.6}
   .pill{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;
     position:relative}
@@ -115,8 +113,9 @@ const post = (msg, el) => {
 function setIcons(i) { ICONS = i; }
 
 const SUN = `<div class="sky"><div class="sun"></div></div>`;
-const MOON = `<div class="sky"><div class="moon"></div>`
-  + [[30,14],[48,30],[62,10],[56,46],[40,56],[72,64]].map(([x,y]) => `<span class="star" style="left:${x}%;top:${y}px"></span>`).join('') + `</div>`;
+const MOON = `<div class="sky">`
+  + [[30,14,2],[48,30,2],[62,10,3],[56,46,2],[40,56,2],[72,64,2],[84,18,3],[91,40,2],[78,6,2],[22,40,2]]
+    .map(([x,y,r]) => `<span class="star" style="left:${x}%;top:${y}px;width:${r}px;height:${r}px"></span>`).join('') + `</div>`;
 
 function car(c) {
   const fill = c.pct == null ? '' : `<div class="bar ${c.tone}"><i style="width:${Math.min(100, c.pct)}%"></i>${c.limit ? `<b style="left:${c.limit}%"></b>` : ''}</div>`;
