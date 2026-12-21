@@ -3,7 +3,8 @@
     python agents.py install service            # the charging service (the menu's switch does this)
     python agents.py install menubar            # the menu bar app on the Mac that runs the service
     python agents.py install menubar --remote HOST   # the menu bar app on another Mac, over SSH
-    python agents.py uninstall service|menubar
+    python agents.py install update             # installs new releases from GitHub, checked every 6 hours
+    python agents.py uninstall service|menubar|update
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ PY = os.path.join(HERE, ".venv", "bin", "python")
 AGENTS = os.path.expanduser("~/Library/LaunchAgents")
 SERVICE = "local.solar-charger"
 MENUBAR = "local.solar-charger-menubar"
+UPDATE = "local.solar-charger-update"
 
 
 def plist(label: str, args: list[str], keep_alive: bool, log: str) -> dict:
@@ -35,7 +37,11 @@ def spec(kind: str, remote: str | None) -> tuple[str, dict]:
         label = MENUBAR + ("-remote" if remote else "")
         args = [os.path.join(HERE, "menubar.py")] + (["--remote", remote] if remote else [])
         return label, plist(label, args, False, "menubar")
-    raise SystemExit(f"unknown agent {kind!r}: use service or menubar")
+    if kind == "update":
+        data = plist(UPDATE, [os.path.join(HERE, "updater.py"), "--auto"], False, "update")
+        data["StartInterval"] = 6 * 3600
+        return UPDATE, data
+    raise SystemExit(f"unknown agent {kind!r}: use service, menubar or update")
 
 
 def launchctl(*args: str) -> int:

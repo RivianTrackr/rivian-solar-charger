@@ -3,7 +3,8 @@
 #
 #   /bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/RivianTrackr/rivian-solar-charger/main/install.sh)"
 #
-# Run it again any time to update. Your settings and sign-ins are kept.
+# New releases install by themselves (Settings > Home > Updates). Running this again also
+# updates, and keeps your settings and sign-ins.
 # To remove it:  ~/solar-charger/install.sh --uninstall
 #
 # Nothing here needs an administrator password. Passwords you type stay in this window:
@@ -43,7 +44,7 @@ if [[ $1 == --uninstall ]]; then
     (cd "$DIR" && .venv/bin/python solar_charger.py --restore >/dev/null 2>&1) || true
     ok "Each car has its own Rivian schedule back."
   fi
-  for label in local.solar-charger local.solar-charger-menubar local.solar-charger-menubar-remote; do
+  for label in local.solar-charger local.solar-charger-menubar local.solar-charger-menubar-remote local.solar-charger-update; do
     launchctl bootout "$U/$label" 2>/dev/null || true
     rm -f "$HOME/Library/LaunchAgents/$label.plist"
   done
@@ -164,6 +165,7 @@ ok "Home is set."
 # ---------- 6. menu bar ----------
 step "6 of 6  Starting the menu bar app"
 .venv/bin/python agents.py install menubar >/dev/null
+.venv/bin/python agents.py install update >/dev/null
 ok "Look for the sun icon at the top right of your screen."
 
 say
@@ -186,5 +188,5 @@ say "${B}Then turn it on${N}"
 say "  Click the sun icon in the menu bar and switch it on. Open ${B}Settings…${N} there"
 say "  to choose which cars charge from solar and when."
 say
-say "${D}To update later, run the same install command again.${N}"
+say "${D}New versions install by themselves when no car is charging. Turn that off in Settings.${N}"
 say "${D}To remove it: $DIR/install.sh --uninstall${N}"

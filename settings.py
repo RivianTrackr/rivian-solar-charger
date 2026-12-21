@@ -243,7 +243,8 @@ class SettingsWindow(NSObject):
     """Shows config.json as a settings window. Every change is saved through
     on_save(new_cfg) -> error string or None, which may be slow (SSH), so it runs off the main thread.
     extras: {"accounts": {"rivian": text, "tesla": text}, "on_signin": fn(kind),
-             "service_on": bool, "on_log": fn(), "on_restore": fn()}"""
+             "service_on": bool, "on_log": fn(), "on_restore": fn(), "on_update": fn(),
+             "version": text}"""
 
     def initWithConfig_onSave_extras_(self, cfg, on_save, extras):
         self = objc.super(SettingsWindow, self).init()
@@ -365,6 +366,8 @@ class SettingsWindow(NSObject):
         restore = NSButton.buttonWithTitle_target_action_("Restore…", self, "restoreSchedules:")
         restore.setEnabled_(not self.extras.get("service_on"))
         accounts = self.extras.get("accounts") or {}
+        self.auto_update = sw(self.cfg.get("auto_update", True))
+        update_now = NSButton.buttonWithTitle_target_action_("Check Now", self, "checkUpdates:")
         acct_rows = []
         for kind, name in (("rivian", "Rivian"), ("tesla", "Tesla")):
             state = accounts.get(kind, "Not signed in")
@@ -382,6 +385,11 @@ class SettingsWindow(NSObject):
             ("Accounts", acct_rows,
              "Signing in opens a Terminal window on the Mac that runs the service, so your password "
              "never goes through this app. Signing in to Rivian also adds your cars."),
+            ("Updates", [
+                row("Install automatically", self.auto_update,
+                    "New versions from GitHub install by themselves, only while no car is charging."),
+                row(f"Version {self.extras.get('version', '')}", update_now),
+            ], None),
             ("Troubleshooting", [
                 row("Activity log", NSButton.buttonWithTitle_target_action_("Show Log", self, "showLog:"),
                     "Every check, minute by minute, and what it did."),
@@ -505,6 +513,7 @@ class SettingsWindow(NSObject):
         w["grid_not_powerwalls"] = bool(self.wx_grid.state())
         w.pop("cloudy_backup_floor_percent", None)
         w.pop("cloudy_charge_to_limit", None)
+        c["auto_update"] = bool(self.auto_update.state())
         c["home_location"] = {"latitude": round(self.lat.doubleValue(), 4),
                               "longitude": round(self.lon.doubleValue(), 4)}
         return c
@@ -562,6 +571,9 @@ class SettingsWindow(NSObject):
 
     def showLog_(self, _):
         (self.extras.get("on_log") or (lambda: None))()
+
+    def checkUpdates_(self, _):
+        (self.extras.get("on_update") or (lambda: None))()
 
     def restoreSchedules_(self, _):
         (self.extras.get("on_restore") or (lambda: None))()

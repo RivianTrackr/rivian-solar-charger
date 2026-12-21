@@ -394,6 +394,14 @@ def symbol(name: str, size: float = 15) -> NSImage | None:
     return img
 
 
+def inform(title: str, text: str) -> None:
+    NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+    a = NSAlert.alloc().init()
+    a.setMessageText_(title)
+    a.setInformativeText_(text)
+    a.runModal()
+
+
 def confirm(title: str, text: str, ok: str) -> bool:
     NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
     a = NSAlert.alloc().init()
@@ -574,11 +582,34 @@ class Controller(NSObject):
                                    "Couldn't restore the schedules")
 
     @objc.python_method
+    def check_updates(self):
+        """Ask the service's Mac for a newer release and install it there."""
+        def work():
+            r = sh(f"cd {HERE} && .venv/bin/python updater.py --check", timeout=40)
+            out = (r.stdout or r.stderr).strip()
+
+            def done():
+                parts = out.split()
+                if r.returncode != 0 or len(parts) < 4 or parts[0] != "installed":
+                    inform("Couldn't check for updates", out[-300:] or "No answer from GitHub.")
+                    return
+                have, new = parts[1].rstrip(","), parts[3]
+                if tuple(map(int, new.split("."))) <= tuple(map(int, have.split("."))):
+                    inform("You're up to date", f"Version {have} is the latest.")
+                elif confirm(f"Version {new} is available", f"You have {have}. Install it now? "
+                             "Solar Charger restarts, which takes a few seconds.", "Install"):
+                    self.run_in_background(f"cd {HERE} && .venv/bin/python updater.py --now",
+                                           "Couldn't install the update")
+            AppHelper.callAfter(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    @objc.python_method
     def showSettings(self):
         self.settings = SettingsWindow.alloc().initWithConfig_onSave_extras_(
             dict(CFG), save_config, {"accounts": account_status(self.snap), "on_signin": open_signin,
                                      "service_on": self.snap["on"], "on_log": lambda: self.showLog_(None),
-                                     "on_restore": lambda: self.restore_(None)})
+                                     "on_restore": lambda: self.restore_(None),
+                                     "on_update": self.check_updates, "version": __version__})
         self.settings.show()
 
     def about_(self, _):

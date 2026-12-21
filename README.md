@@ -55,9 +55,9 @@ Passwords are never saved. Only the session tokens Rivian and Tesla hand back ar
 
 When it's done, turn off smart charging for home in the Rivian app, then click the sun icon in the menu bar and switch it on.
 
-- **Update:** run the same line again. Your settings and sign-ins are kept.
+- **Updates:** new releases from this repo install by themselves, checked every 6 hours and only while no car is charging. Your settings and sign-ins are kept. Turn it off, or check now, in Settings under Home.
 
-Prefer git? Clone the repo anywhere and run `./install.sh` inside it.
+Prefer git? Clone the repo anywhere and run `./install.sh` inside it. A git clone updates with `git pull` instead.
 
 ## Uninstall
 
@@ -103,6 +103,8 @@ python3 -m venv .venv && .venv/bin/pip install pyobjc-framework-Cocoa pyobjc-fra
 .venv/bin/python solar_charger.py --add-vehicles     # add your cars to config.json
 .venv/bin/python agents.py install service           # same as the menu's switch
 .venv/bin/python agents.py uninstall service
+.venv/bin/python updater.py --check                  # installed and latest version
+.venv/bin/python updater.py --now                    # install the latest release now
 ./signin.sh [rivian|tesla]                           # when a sign-in expires
 tail -f logs/solar-charger.log
 ```

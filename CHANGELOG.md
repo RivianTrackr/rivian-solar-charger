@@ -2,6 +2,11 @@
 
 New features get a minor version (1.2.0). Fixes and polish get a patch version (1.2.1). Versions before 1.0.0 were private builds, before the repo went public.
 
+## 1.4.0 (2026-12-21)
+
+### New
+- **Automatic updates.** New releases from GitHub install by themselves, checked every 6 hours and only while no car is charging. Settings, sign-ins and logs are kept, and you get a notification. Turn it off or check now in Settings under Home, or run `updater.py --check` and `--now`. A git clone is left alone.
+
 ## 1.3.2 (2026-12-21)
 
 ### Fixed
