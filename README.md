@@ -55,7 +55,7 @@ Passwords are never saved. Only the session tokens Rivian and Tesla hand back ar
 
 When it's done, turn off smart charging for home in the Rivian app, then click the sun icon in the menu bar and switch it on.
 
-- **Updates:** new releases from this repo install by themselves, checked every 6 hours and only while no car is charging. Your settings and sign-ins are kept. Turn it off, or check now, in Settings under Home.
+- **Updates:** new releases from this repo install by themselves, checked every 6 hours and only while no car is charging. Your settings and sign-ins are kept. Turn it off, or check now, in Settings under Advanced.
 
 Prefer git? Clone the repo anywhere and run `./install.sh` inside it. A git clone updates with `git pull` instead.
 
@@ -79,7 +79,7 @@ The icon is a dimmed sun while off, a sun while it waits, a car with a bolt whil
 - Solar, Powerwalls and home power, the sun hour by hour for the rest of today or tomorrow, and today's energy from the sun and the grid in miles too (2.5 mi per kWh, or `miles_per_kwh` in `config.json`).
 - A switch to turn it all on or off.
 
-**Settings** opens a System Settings style window with three tabs. **Charging** has the Powerwall levels, amps and which cars charge from solar. **Sun & Night** has the forecast options and overnight charging. **Home** has your location, the Rivian and Tesla sign-ins, the activity log and Restore original schedules. Changes save as you make them, and the service picks them up at its next check.
+**Settings** opens a System Settings style window with four tabs. **Charging** has the Powerwall levels, amps and which cars charge from solar. **Sun & Night** has the forecast options and overnight charging. **Home** has your location and the Rivian and Tesla sign-ins. **Advanced** has updates, the activity log and Restore original schedules. Changes save as you make them, and the service picks them up at its next check.
 
 <p>
   <img src="docs/settings-charging.png" width="260" alt="Settings, Charging tab">

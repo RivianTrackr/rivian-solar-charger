@@ -20,7 +20,8 @@ from PyObjCTools import AppHelper
 WIDTH = 500          # content width of every tab
 TABS = [("charging", "Charging", "bolt.car"),
         ("sun", "Sun & Night", "sun.max"),
-        ("home", "Home", "house")]
+        ("home", "Home", "house"),
+        ("advanced", "Advanced", "gearshape.2")]
 
 
 # ---------- controls ----------
@@ -385,6 +386,9 @@ class SettingsWindow(NSObject):
             ("Accounts", acct_rows,
              "Signing in opens a Terminal window on the Mac that runs the service, so your password "
              "never goes through this app. Signing in to Rivian also adds your cars."),
+        ], err())
+
+        advanced = page([
             ("Updates", [
                 row("Install automatically", self.auto_update,
                     "New versions from GitHub install by themselves, only while no car is charging."),
@@ -400,7 +404,7 @@ class SettingsWindow(NSObject):
             ], None),
         ], err())
 
-        self.pages = {"charging": charging, "sun": sun, "home": home}
+        self.pages = {"charging": charging, "sun": sun, "home": home, "advanced": advanced}
         self.window = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
             NSMakeRect(0, 0, WIDTH + 40, 300), NSWindowStyleMaskTitled | NSWindowStyleMaskClosable,
             NSBackingStoreBuffered, False)

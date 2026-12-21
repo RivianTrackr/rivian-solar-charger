@@ -3,7 +3,7 @@
 #
 #   /bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/RivianTrackr/rivian-solar-charger/main/install.sh)"
 #
-# New releases install by themselves (Settings > Home > Updates). Running this again also
+# New releases install by themselves (Settings > Advanced > Updates). Running this again also
 # updates, and keeps your settings and sign-ins.
 # To remove it:  ~/solar-charger/install.sh --uninstall
 #
