@@ -2,6 +2,11 @@
 
 New features get a minor version (1.2.0). Fixes and polish get a patch version (1.2.1). Versions before 1.0.0 were private builds, before the repo went public.
 
+## 1.5.0 (2026-12-21)
+
+### New
+- **An app icon**: a sun with a charging bolt, on the popover's sky. It shows in the About window and on alerts. The layers for Apple's Icon Composer (Liquid Glass) are in `assets/icon-layers`.
+
 ## 1.4.1 (2026-12-21)
 
 ### Changed

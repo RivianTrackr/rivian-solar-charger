@@ -1,3 +1,5 @@
+<img src="assets/icon.png" width="128" alt="Solar Charger for Rivian icon">
+
 # Solar Charger for Rivian
 
 Charge your Rivian from extra solar, with Tesla Powerwall. By [RivianTrackr](https://riviantrackr.com).

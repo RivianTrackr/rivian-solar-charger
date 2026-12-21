@@ -34,6 +34,7 @@ STATUS = os.path.join(HERE, "status.json")
 LOG = os.path.join(HERE, "logs", "solar-charger.log")
 CFG = json.load(open(os.path.join(HERE, "config.json")))
 POPOVER = os.path.join(HERE, "popover.html")
+ICON = os.path.join(HERE, "assets", "icon.png")
 WIDTH = 380
 
 
@@ -642,11 +643,7 @@ class Controller(NSObject):
         add("\n")
         add("Unofficial. Not affiliated with Rivian or Tesla.", muted=True)
 
-        icon = NSImage.imageWithSystemSymbolName_accessibilityDescription_("sun.max.fill", "Solar Charger for Rivian")
-        if icon is not None:
-            cfg = NSImageSymbolConfiguration.configurationWithPointSize_weight_(64, 0.0)
-            pal = NSImageSymbolConfiguration.configurationWithPaletteColors_([NSColor.systemOrangeColor()])
-            icon = icon.imageWithSymbolConfiguration_(cfg.configurationByApplyingConfiguration_(pal))
+        icon = NSImage.alloc().initWithContentsOfFile_(ICON)
         opts = {"ApplicationName": "Solar Charger for Rivian", "ApplicationVersion": __version__, "Version": "",
                 "Copyright": "© 2026 RivianTrackr. MIT License.", "Credits": credits}
         if icon is not None:
@@ -673,5 +670,7 @@ if __name__ == "__main__":
         REMOTE = sys.argv[sys.argv.index("--remote") + 1]
     app = NSApplication.sharedApplication()
     app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
+    if os.path.exists(ICON):  # alerts and the About window show it
+        app.setApplicationIconImage_(NSImage.alloc().initWithContentsOfFile_(ICON))
     controller = Controller.alloc().init()
     AppHelper.runEventLoop()
