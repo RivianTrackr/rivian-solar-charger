@@ -2,6 +2,12 @@
 
 New features get a minor version (1.1.0). Fixes and polish get a patch version (1.0.1).
 
+## 1.0.2 (2026-12-27)
+
+### Fixed
+- If a command to the Powerwalls fails, for example when the internet drops, it's sent again every minute until Tesla accepts it. Before, a failed one could count as done, so the Powerwalls could feed the car overnight or stay in Backup-only.
+- The menu says "Kept for home" only once Tesla has accepted it.
+
 ## 1.0.1 (2026-12-27)
 
 ### Fixed

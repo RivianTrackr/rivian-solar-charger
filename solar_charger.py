@@ -395,7 +395,7 @@ class Charger:
             mode=d.mode, amps=d.amps, reason=d.reason, targets=d.targets, solar_w=round(p["solar"]),
             home_w=round(p["load"]), grid_w=round(p["site"]), powerwall=round(pw_level, 1),
             surplus_w=round(d.surplus_w), cars=status_cars, sun=self.sun, today=self.today,
-            grid=grid or "UP", hold=hold)
+            grid=grid or "UP", hold=hold if self.dry else holding())
 
     async def apply(self, mode: str, amps: int, targets: list[str], now: datetime) -> bool:
         mins = now.hour * 60 + now.minute
@@ -434,7 +434,11 @@ class Charger:
         (no discharging while the grid is up) with grid charging off (no refilling from the
         grid). Afterwards they go back to the settings in config "powerwalls_normally", not to
         a fresh reading, because Tesla's cloud is slow to show a change it just made.
-        A raised backup reserve alone isn't enough: a Powerwall 3 discharged below it."""
+        A raised backup reserve alone isn't enough: a Powerwall 3 discharged below it.
+
+        The hold file is there from the first try until the release is accepted, and has "v": 2
+        only while both parts of the hold are. So a failed command is sent again at the next
+        check, and one that got halfway is undone even after a restart."""
         held = None
         if os.path.exists(PW_HOLD_FILE):
             try:
@@ -445,28 +449,42 @@ class Charger:
             if self.dry:
                 log.info("DRY RUN, would hold the Powerwalls in Backup-only mode")
                 return
-            res = await asyncio.to_thread(self.pw.set_mode, "backup")
+            held = {k: v for k, v in (held or {}).items() if k != "v"}
+            write_private(PW_HOLD_FILE, held)
+            res = await self.tell_tesla(self.pw.set_mode, "backup")
             log.info("holding the Powerwalls: Backup-only (%s)", json.dumps(res)[:160])
-            res2 = await asyncio.to_thread(self.pw.set_grid_charging, False)
+            res2 = await self.tell_tesla(self.pw.set_grid_charging, False)
             log.info("holding the Powerwalls: grid charging off (%s)", json.dumps(res2)[:160])
-            if res is not None:
-                write_private(PW_HOLD_FILE, {**(held or {}), "v": 2})
+            if accepted(res) and accepted(res2):
+                write_private(PW_HOLD_FILE, {**held, "v": 2})
+            else:
+                log.warning("Tesla didn't take the Powerwall hold, trying again at the next check")
         elif not want and held is not None:
             if self.dry:
                 return
+            held.pop("v", None)
+            write_private(PW_HOLD_FILE, held)
             normal = {"mode": "self_consumption", "grid_charging": True,
                       **(self.cfg.get("powerwalls_normally") or {})}
-            res = await asyncio.to_thread(self.pw.set_mode, normal["mode"])
-            res2 = await asyncio.to_thread(self.pw.set_grid_charging, bool(normal["grid_charging"]))
+            res = await self.tell_tesla(self.pw.set_mode, normal["mode"])
+            res2 = await self.tell_tesla(self.pw.set_grid_charging, bool(normal["grid_charging"]))
             log.info("released the Powerwalls: %s, grid charging %s (%s %s)", normal["mode"],
                      "on" if normal["grid_charging"] else "off", json.dumps(res)[:120], json.dumps(res2)[:120])
-            ok = res is not None and res2 is not None
+            ok = accepted(res) and accepted(res2)
             if "original" in held:  # a reserve raised by an older version
-                r3 = await asyncio.to_thread(self.pw.set_reserve, held["original"])
+                r3 = await self.tell_tesla(self.pw.set_reserve, held["original"])
                 log.info("released the Powerwalls: reserve back to %s%%", held["original"])
-                ok = ok and r3 is not None
+                ok = ok and accepted(r3)
             if ok:
                 os.remove(PW_HOLD_FILE)
+            else:
+                log.warning("Tesla didn't take the Powerwall release, trying again at the next check")
+
+    async def tell_tesla(self, command, value) -> dict | None:
+        try:
+            return await asyncio.to_thread(command, value)
+        except Exception as e:
+            return {"error": str(e)}
 
     async def fall_back(self, why: str) -> None:
         try:
@@ -522,6 +540,19 @@ class Charger:
                 await self.fall_back("service stopped")
             await self.rivian.close()
             log.info("stopped")
+
+
+def accepted(res) -> bool:
+    """Whether Tesla took a command. When it didn't, pypowerwall gives None, {"error": ...}
+    or a result of BatteryNotFound."""
+    return isinstance(res, dict) and not res.get("error") and "BatteryNotFound" not in json.dumps(res)
+
+
+def holding() -> bool:
+    try:
+        return json.load(open(PW_HOLD_FILE)).get("v") == 2
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def cable_status(connection: str) -> str:
