@@ -18,9 +18,20 @@ FAILED = {"error": "Max retries exceeded"}
 NOT_FOUND = {"set_operation": {"real_mode": "backup", "result": "BatteryNotFound"}}
 
 
+def site(mode="self_consumption", grid_charging=True):
+    off = {} if grid_charging else {"disallow_charge_from_grid_with_solar_installed": True}
+    return {"response": {"default_real_mode": mode, "components": off}}
+
+
 class FakePowerwall:
-    def __init__(self, *answers):
-        self.answers, self.sent = list(answers), []
+    def __init__(self, *answers, site=site()):
+        self.answers, self.sent, self.site = list(answers), [], site
+        self.client = self
+
+    def get_site_config(self, force=False):
+        if isinstance(self.site, Exception):
+            raise self.site
+        return self.site
 
     def answer(self, what):
         self.sent.append(what)
@@ -39,19 +50,20 @@ class FakePowerwall:
 @unittest.skipIf(sc is None, "service libraries not installed")
 class HoldTest(unittest.TestCase):
     def setUp(self):
-        self.old = sc.PW_HOLD_FILE
+        self.old = sc.PW_HOLD_FILE, sc.PW_OWN_FILE
         self.tmp = tempfile.TemporaryDirectory()
         sc.PW_HOLD_FILE = os.path.join(self.tmp.name, "hold.json")
+        sc.PW_OWN_FILE = os.path.join(self.tmp.name, "own.json")
         logging.disable(logging.CRITICAL)
 
     def tearDown(self):
-        sc.PW_HOLD_FILE = self.old
+        sc.PW_HOLD_FILE, sc.PW_OWN_FILE = self.old
         self.tmp.cleanup()
         logging.disable(logging.NOTSET)
 
-    def run_hold(self, pw, *wants):
+    def run_hold(self, pw, *wants, cfg=None):
         c = sc.Charger.__new__(sc.Charger)
-        c.pw, c.dry, c.cfg = pw, False, {}
+        c.pw, c.dry, c.cfg = pw, False, cfg or {}
         for want in wants:
             asyncio.run(c.hold_powerwalls(want))
 
@@ -88,6 +100,41 @@ class HoldTest(unittest.TestCase):
         self.run_hold(pw, True, False, True)
         self.assertEqual(pw.sent[4:], ["backup", False])
         self.assertTrue(sc.holding())
+
+    def test_the_owners_own_settings_come_back(self):
+        pw = FakePowerwall(OK_MODE, OK_GRID, OK_MODE, OK_GRID, site=site("autonomous"))
+        self.run_hold(pw, True, False)
+        self.assertEqual(pw.sent, ["backup", False, "autonomous", True])
+        # nothing is sent, or put back, for what's already set that way
+        os.remove(sc.PW_OWN_FILE)
+        pw = FakePowerwall(OK_MODE, OK_MODE, site=site("autonomous", grid_charging=False))
+        self.run_hold(pw, True, False)
+        self.assertEqual(pw.sent, ["backup", "autonomous"])
+        os.remove(sc.PW_OWN_FILE)
+        pw = FakePowerwall(site=site("backup", grid_charging=False))
+        self.run_hold(pw, True)
+        self.assertTrue(sc.holding())
+        self.run_hold(pw, False)
+        self.assertEqual(pw.sent, [])
+
+    def test_slow_cloud_reading_after_a_release_is_not_taken_as_their_own(self):
+        pw = FakePowerwall(*[OK_MODE, OK_GRID] * 4, site=site("autonomous"))
+        self.run_hold(pw, True, False)
+        pw.site = site("backup", grid_charging=False)  # Tesla still shows the hold
+        self.run_hold(pw, True, False)
+        self.assertEqual(pw.sent[-2:], ["autonomous", True])
+
+    def test_no_hold_without_knowing_their_settings(self):
+        for unreadable in (None, {"response": {}}, OSError("offline")):
+            pw = FakePowerwall(site=unreadable)
+            self.run_hold(pw, True)
+            self.assertEqual(pw.sent, [])
+            self.assertFalse(sc.holding())
+
+    def test_leftover_hold_from_an_older_version(self):
+        pw = FakePowerwall(OK_MODE, OK_GRID, OK_MODE, OK_GRID, site=site("backup", grid_charging=False))
+        self.run_hold(pw, True, False, cfg={"powerwalls_normally": {"mode": "self_consumption", "grid_charging": True}})
+        self.assertEqual(pw.sent, ["backup", False, "self_consumption", True])
 
     def test_file_from_an_older_version_counts(self):
         with open(sc.PW_HOLD_FILE, "w") as f:

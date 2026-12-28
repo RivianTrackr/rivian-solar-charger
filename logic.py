@@ -103,14 +103,19 @@ def decide(r: Reading, st: State, cfg: dict, now: datetime) -> Decision:
     if not needy:
         return done("idle", 0, "no car plugged in", reset=True)
 
-    # 2. Overnight backup so no car is left short.
     # 2. No more sun expected today (before sunrise, or none left this afternoon or evening):
     #    charge every car to its own limit from the grid or Powerwalls, so it's ready by morning.
+    #    With grid_wait on, not before grid_start, for plans that cost more in the evening.
+    wait_until = None
     if use_sun and w.get("charge_when_no_sun", True) and needy:
         hhmm = now.strftime("%H:%M")
         rise = r.sun.get("sunrise")
         dark = bool(rise) and hhmm < rise
-        if dark or r.sun["sun_left_today_h"] < 0.5:
+        start = w.get("grid_start", "23:00") if w.get("grid_wait") else None
+        done_today = dark or r.sun["sun_left_today_h"] < 0.5
+        if done_today and start and not in_window(now, start, rise or "07:00"):
+            wait_until = start
+        elif done_today:
             b = cfg["backup"]
             return done("backup", b["amps"],
                         f"no more sun today, charging {', '.join(map(level, needy))} to the limit",
@@ -156,5 +161,7 @@ def decide(r: Reading, st: State, cfg: dict, now: datetime) -> Decision:
         return done("idle", 0, f"surplus {surplus:.0f} W, waiting ({new.above_count}/{cfg['start_after_checks']})")
 
     new.above_count = 0
+    if wait_until:
+        return done("idle", 0, f"waiting for {wait_until} to charge from the grid")
     why = f"Powerwalls {r.pw_level:.0f}% of {start_lvl}%" if not pw_ok else f"surplus {surplus:.0f} W"
     return done("idle", 0, f"idle: {why}")

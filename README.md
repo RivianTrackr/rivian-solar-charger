@@ -21,17 +21,19 @@ It comes with a native macOS menu bar app to watch it, switch it on or off, and 
 
 - **Extra solar:** once the Powerwalls reach a level you pick (95% by default) and there's enough surplus for at least 8 A, a plugged-in car charges at `surplus ÷ 250 W` amps, up to 48 A. Amps drop right away when a cloud passes and rise at most every 2 minutes. Charging stops after 5 low checks, or when the Powerwalls drop below 85%.
 - **Sun forecast** (Open-Meteo, free, no key): on a sunny day, with 4 or more hours of sun still to come, it starts at a lower Powerwall level (70%), because the sun will fill them anyway. Once no more sun is expected today, and until sunrise, every car charges to its own limit, so you wake up with a full car.
-- **Grid, not Powerwalls:** while a car charges from the grid, it switches the Powerwalls to Backup-only mode with grid charging off, so they neither empty into the car nor refill from the grid. Afterwards it sets them back to `powerwalls_normally` in `config.json` (Self-Powered, grid charging on). (A raised backup reserve wasn't enough: a Powerwall 3 kept discharging below it.)
+- **Grid, not Powerwalls:** while a car charges from the grid, it switches the Powerwalls to Backup-only mode with grid charging off, so they neither empty into the car nor refill from the grid. Afterwards your own mode and grid charging setting come back. (A raised backup reserve wasn't enough: a Powerwall 3 kept discharging below it.)
+- **Cheaper night rates:** if your power costs more in the evening, turn on **Wait for a cheaper rate** in Settings and pick a time. Grid charging holds off until then.
+- **Home only:** a car that's away, at a fast charger or a friend's house, is left alone and isn't counted. It compares the car's GPS with your Tesla system's address.
 - **Outages:** when Tesla reports the grid down, charging pauses so the Powerwalls are kept for the house, and resumes when the grid is back.
 - **Both cars, one charger:** every car below its limit gets the same schedule window, and only the one that's plugged in draws power. If two ever draw at once, only the emptier one keeps its window.
 - **Waiting:** while it waits for the sun, it keeps a 1-minute schedule window 2 hours ahead, so a plugged-in car doesn't start on its own.
 - **Your own schedules:** if you change a car's charging schedule in the Rivian app while the service is off, it saves the new one the next time it starts.
-- **Safety:** on stop, a sign-in problem, or 15 minutes without Tesla data, it gives each car back the schedule it had (saved on the first run in `.secrets/`).
+- **Safety:** on stop, before the Mac sleeps, on a sign-in problem, or after 15 minutes without Tesla data, it gives each car back the schedule it had (saved on the first run in `.secrets/`).
 - **Notifications** when a Rivian or Tesla sign-in expires, and a daily "from the sun today" total in the menu.
 
 ## What you need
 
-- A Mac that stays on at home (a Mac mini works well), with Python 3.11 or newer. Built and tested on macOS 27.
+- A Mac that stays on at home, with Python 3.11 or newer. A Mac mini works well. So does a laptop that's plugged in with the lid open, see [On a laptop](#on-a-laptop). Built and tested on macOS 27.
 - Tesla solar with Powerwalls, on a Tesla account
 - A Rivian, and a home charger that the car's charging schedule controls. It was built with the Rivian Wall Charger and tested with an R1S and an R2.
 - Turn off **clean energy / smart charging for home** in the Rivian app for the cars you charge this way, so the two don't fight.
@@ -61,6 +63,14 @@ When it's done, turn off smart charging for home in the Rivian app, then click t
 
 Prefer git? Clone the repo anywhere and run `./install.sh` inside it. A git clone updates with `git pull` instead.
 
+## On a laptop
+
+It can only steer charging while the Mac is awake and at home on your internet.
+
+- While it's on and the Mac is plugged in, it keeps the Mac awake. The screen can still turn off. You can turn this off in Settings under Advanced.
+- Closing the lid or unplugging lets the Mac sleep. Right before it does, your cars get their own schedules back and the Powerwalls their own settings. It picks up again when the Mac wakes.
+- With their own schedule back, a plugged-in car may charge right away, and self-powered Powerwalls will help feed it.
+
 ## Uninstall
 
 Paste this into Terminal:
@@ -81,7 +91,7 @@ The icon is a dimmed sun while off, a sun while it waits, a car with a bolt whil
 - Solar, Powerwalls and home power, the sun hour by hour for the rest of today or tomorrow, and today's energy from the sun and the grid in miles too (2.5 mi per kWh, or `miles_per_kwh` in `config.json`).
 - A switch to turn it all on or off.
 
-**Settings** opens a System Settings style window with four tabs. **Charging** has the Powerwall levels, amps and which cars charge from solar. **Sun & Night** has the forecast options and overnight charging. **Home** has your location and the Rivian and Tesla sign-ins. **Advanced** has updates, the activity log and Restore original schedules. Changes save as you make them, and the service picks them up at its next check.
+**Settings** opens a System Settings style window with four tabs. **Charging** has the Powerwall levels, amps and which cars charge from solar. **Sun & Night** has the forecast options, overnight charging and the start time for a cheaper rate. **Home** has your location and the Rivian and Tesla sign-ins. **Advanced** has updates, keeping the Mac awake, the activity log and Restore original schedules. Changes save as you make them, and the service picks them up at its next check.
 
 <p>
   <img src="docs/settings-charging.png" width="260" alt="Settings, Charging tab">
@@ -117,6 +127,7 @@ Tests: `.venv/bin/python -m unittest discover -s tests`
 
 - Changes take 20 to 60 seconds to reach the car.
 - The amps a car charges at stick from the last schedule it received. When the service stops, it first sends an all-day window at your saved amps to reset them.
+- The activity log leaves out your home's location, serial numbers and email, so it's safe to paste into a bug report. Your cars' names are in it.
 - Rivian accepts 8 to 48 A on a schedule.
 - `watts_per_amp` (250) assumes 240 V. Change it in `config.json` if yours differs.
 - The Powerwall level is read on the Tesla app's scale, which hides a 5% reserve.

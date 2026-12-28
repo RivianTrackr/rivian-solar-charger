@@ -38,7 +38,14 @@ if [[ $1 == --uninstall ]]; then
   # Powerwalls to their normal settings. Give it a moment to finish.
   if launchctl print "$U/local.solar-charger" >/dev/null 2>&1; then
     launchctl bootout "$U/local.solar-charger" 2>/dev/null || true
-    sleep 8
+    for i in {1..30}; do launchctl print "$U/local.solar-charger" >/dev/null 2>&1 || break; sleep 1; done
+    # still there when the service couldn't reach Tesla as it stopped
+    if [[ -f "$DIR/.secrets/powerwall_hold.json" ]]; then
+      (cd "$DIR" && .venv/bin/python solar_charger.py --restore >/dev/null 2>&1) || true
+    fi
+    if [[ -f "$DIR/.secrets/powerwall_hold.json" ]]; then
+      fail "Couldn't reach Tesla to put your Powerwalls back. Check your internet, then run this again."
+    fi
     ok "Charging stopped. Each car has its own Rivian schedule back."
   elif [[ -x "$DIR/.venv/bin/python" && -f "$DIR/.secrets/rivian.json" ]]; then
     (cd "$DIR" && .venv/bin/python solar_charger.py --restore >/dev/null 2>&1) || true
@@ -190,7 +197,11 @@ say "  for home, so the two don't fight."
 say
 say "${B}Then turn it on${N}"
 say "  Click the sun icon in the menu bar and switch it on. Open ${B}Settings…${N} there"
-say "  to choose which cars charge from solar and when."
+say "  to choose which cars charge from solar and when. If your electricity costs more in"
+say "  the evening, turn on ${B}Wait for a cheaper rate${N} under Sun & Night."
+say
+say "${B}On a laptop${N}"
+say "  Keep it plugged in with the lid open. It can't charge from solar while the Mac sleeps."
 say
 say "${D}New versions install by themselves when no car is charging. Turn that off in Settings.${N}"
 say "${D}To remove it: $DIR/install.sh --uninstall${N}"

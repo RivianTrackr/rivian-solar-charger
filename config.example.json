@@ -38,10 +38,9 @@
     "sunny_start_percent": 70,
     "refresh_minutes": 60,
     "charge_when_no_sun": true,
-    "grid_not_powerwalls": true
+    "grid_not_powerwalls": true,
+    "grid_wait": false,
+    "grid_start": "23:00"
   },
-  "powerwalls_normally": {
-    "mode": "self_consumption",
-    "grid_charging": true
-  }
+  "keep_awake": true
 }

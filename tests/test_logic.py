@@ -139,6 +139,26 @@ class Logic(unittest.TestCase):
         self.assertEqual(decide(rd(solar=300, pw=50, sun=DONE), State(), CFG, evening).mode, "backup")
         self.assertEqual(decide(rd(solar=300, pw=50, sun=SUNNY), State(), CFG, evening).mode, "idle")
 
+    def test_grid_charging_waits_for_the_start_time(self):
+        cfg = {**CFG, "weather": {**CFG["weather"], "grid_wait": True, "grid_start": "23:00"}}
+        r = rd(solar=0, pw=50, sun=DONE)
+        at = lambda h, m=0: decide(r, State(), cfg, datetime(2026, 12, 18, h, m))  # noqa: E731
+        self.assertEqual((at(18).mode, at(18).reason), ("idle", "waiting for 23:00 to charge from the grid"))
+        self.assertEqual([at(22, 59).mode, at(23).mode, at(1).mode, at(7).mode],
+                         ["idle", "backup", "backup", "backup"])
+        cfg["weather"]["grid_start"] = "01:00"  # a start after midnight
+        self.assertEqual([at(20).mode, at(0, 30).mode, at(1).mode], ["idle", "idle", "backup"])
+        cfg["weather"]["grid_wait"] = False
+        self.assertEqual(at(18).mode, "backup")
+
+    def test_late_solar_still_counts_while_waiting(self):
+        cfg = {**CFG, "weather": {**CFG["weather"], "grid_wait": True, "grid_start": "23:00"}}
+        st = State()
+        for _ in range(3):
+            d = decide(rd(sun=DONE), st, cfg, datetime(2026, 12, 18, 16, 0))
+            st = d.state
+        self.assertEqual(d.mode, "solar")
+
     def test_without_forecast_uses_the_backup_floor(self):
         night = rd(solar=0, pw=30, batt=70)
         self.assertEqual(decide(night, State(), CFG, NIGHT).mode, "idle")   # above the 40% floor

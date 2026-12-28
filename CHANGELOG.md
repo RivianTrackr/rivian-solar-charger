@@ -2,16 +2,24 @@
 
 New features get a minor version (1.1.0). Fixes and polish get a patch version (1.0.1).
 
-## 1.0.2 (2026-12-27)
-
-### Fixed
-- If a command to the Powerwalls fails, for example when the internet drops, it's sent again every minute until Tesla accepts it. Before, a failed one could count as done, so the Powerwalls could feed the car overnight or stay in Backup-only.
-- The menu says "Kept for home" only once Tesla has accepted it.
-
 ## 1.0.1 (2026-12-27)
+
+Changes so it works in more homes, not just the one it was built in.
+
+### Added
+- **Wait for a cheaper rate.** If your power costs more in the evening, pick a time in Settings under Sun & Night and grid charging holds off until then.
+- **Works on a laptop.** It keeps the Mac awake while it's on and plugged in. If the Mac sleeps anyway, your cars and Powerwalls get their own settings back first, and it picks up again when the Mac wakes.
+
+### Changed
+- After a grid charge, the Powerwalls go back to the mode and grid charging setting you had. Before, they always went to Self-Powered with grid charging on.
+- A car charging away from home is left alone. It no longer holds your Powerwalls or counts toward today's energy, and the menu says it's away.
+- The activity log leaves out your home's location, serial numbers and email, so it's safe to share.
 
 ### Fixed
 - An R2 no longer shows as plugged in when it isn't. Its cable is now read from Rivian's live data stream, since an R2 doesn't report it the way an R1 does.
+- If a command to the Powerwalls fails, for example when the internet drops, it's sent again every minute until Tesla accepts it. Before, a failed one could count as done, so the Powerwalls could feed the car overnight or stay in Backup-only.
+- Charging schedules are set for your home's address from Tesla. With only a city in Settings and no saved schedule in the Rivian app, they pointed at the middle of the city.
+- Uninstalling waits until the Powerwalls are back to your settings, and says so if Tesla can't be reached.
 
 ## 1.0.0 (2026-12-21)
 

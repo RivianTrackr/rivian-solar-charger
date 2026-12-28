@@ -257,6 +257,7 @@ class SettingsWindow(NSObject):
         w = self.cfg.setdefault("weather", {})
         for k, v in {"enabled": True, "sunny_hours": 4, "sunny_start_percent": 70,
                      "charge_when_no_sun": True, "grid_not_powerwalls": True,
+                     "grid_wait": False, "grid_start": "23:00",
                      "refresh_minutes": 60}.items():
             w.setdefault(k, v)
         self.errors = []
@@ -314,7 +315,9 @@ class SettingsWindow(NSObject):
         self.floor = num(b["floor_percent"], 10, 90, 5, "%")
         self.b_start = time_picker(b["start"])
         self.b_end = time_picker(b["end"])
-        for p in (self.b_start, self.b_end):
+        self.grid_wait = sw(w["grid_wait"])
+        self.grid_start = time_picker(w["grid_start"])
+        for p in (self.b_start, self.b_end, self.grid_start):
             p.setTarget_(self)
             p.setAction_("changed:")
         self.b_amps = num(b["amps"], 8, 48, 1, "A")
@@ -337,7 +340,10 @@ class SettingsWindow(NSObject):
                     "before morning."),
                 row("Charge from the grid, not the Powerwalls", self.wx_grid,
                     "While a car charges, the Powerwalls switch to Backup-only with grid charging "
-                    "off, then back."),
+                    "off, then back to your own settings."),
+                row("Wait for a cheaper rate", self.grid_wait,
+                    "For electric plans that cost more in the evening."),
+                row("Don't start before", self.grid_start),
                 row("Charging speed", self.b_amps.view, self.b_kw)],
              "Needs the sun forecast."),
             ("Overnight top-up", [
@@ -367,6 +373,7 @@ class SettingsWindow(NSObject):
         restore = NSButton.buttonWithTitle_target_action_("Restore…", self, "restoreSchedules:")
         restore.setEnabled_(not self.extras.get("service_on"))
         accounts = self.extras.get("accounts") or {}
+        self.awake = sw(self.cfg.get("keep_awake", True))
         self.auto_update = sw(self.cfg.get("auto_update", True))
         update_now = NSButton.buttonWithTitle_target_action_("Check Now", self, "checkUpdates:")
         acct_rows = []
@@ -394,6 +401,11 @@ class SettingsWindow(NSObject):
                     "New versions from GitHub install by themselves, only while no car is charging."),
                 row(f"Version {self.extras.get('version', '')}", update_now),
             ], None),
+            ("Sleep", [
+                row("Keep the Mac awake", self.awake,
+                    "While Solar Charger is on and the Mac is plugged in. Closing a laptop's lid "
+                    "still puts it to sleep."),
+            ], "Before the Mac sleeps, your cars and Powerwalls go back to their own settings."),
             ("Troubleshooting", [
                 row("Activity log", NSButton.buttonWithTitle_target_action_("Show Log", self, "showLog:"),
                     "Every check, minute by minute, and what it did."),
@@ -481,6 +493,8 @@ class SettingsWindow(NSObject):
         self.wx_start.setEnabled(wx)
         self.wx_full.setEnabled_(wx)
         self.wx_grid.setEnabled_(full)
+        self.grid_wait.setEnabled_(full)
+        self.grid_start.setEnabled_(full and bool(self.grid_wait.state()))
         top_up = not wx
         self.backup_on.setEnabled_(top_up)
         bk = top_up and bool(self.backup_on.state())
@@ -515,8 +529,11 @@ class SettingsWindow(NSObject):
         w["sunny_start_percent"] = self.wx_start.value()
         w["charge_when_no_sun"] = bool(self.wx_full.state())
         w["grid_not_powerwalls"] = bool(self.wx_grid.state())
+        w["grid_wait"] = bool(self.grid_wait.state())
+        w["grid_start"] = picker_hhmm(self.grid_start)
         w.pop("cloudy_backup_floor_percent", None)
         w.pop("cloudy_charge_to_limit", None)
+        c["keep_awake"] = bool(self.awake.state())
         c["auto_update"] = bool(self.auto_update.state())
         c["home_location"] = {"latitude": round(self.lat.doubleValue(), 4),
                               "longitude": round(self.lon.doubleValue(), 4)}

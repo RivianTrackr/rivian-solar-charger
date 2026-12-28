@@ -57,6 +57,19 @@ class ViewTest(unittest.TestCase):
         self.assertEqual(v["hero"]["action"]["msg"], "signin:tesla")
         self.assertEqual(v["subtitle"], "Tesla sign-in expired")
 
+    def test_waiting_for_the_grid_start_time(self):
+        cars = [{**CARS[0], "charging": False}]
+        v = self.view({**STATUS, "mode": "idle", "hold": False, "cars": cars,
+                       "reason": "waiting for 23:00 to charge from the grid"})
+        self.assertEqual(v["subtitle"], "Grid charging starts at 11:00 PM")
+        self.assertEqual(v["hero"]["cars"][0]["meta"], "Plugged in, starts at 11:00 PM")
+
+    def test_car_away_from_home(self):
+        cars = [{**CARS[0], "charging": False, "plugged": False, "away": True, "charging_away": True},
+                {**CARS[1], "plugged": False, "away": True, "charging_away": False}]
+        a, b, _ = self.view({**STATUS, "mode": "idle", "cars": cars})["hero"]["cars"]
+        self.assertEqual((a["meta"], b["meta"]), ("Charging away from home", "Away from home"))
+
     def test_hour_names(self):
         self.assertEqual([menubar.hour_name(h) for h in (0, 7, 12, 18)], ["midnight", "7 AM", "noon", "6 PM"])
 

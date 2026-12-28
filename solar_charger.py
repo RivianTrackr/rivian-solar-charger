@@ -4,7 +4,7 @@ Every minute: read solar, home load and Powerwall level from Tesla's cloud, read
 each car's charging state from Rivian, decide (logic.decide), then for each car:
   in the decision's targets -> a schedule window covering now, at the chosen amps
   otherwise                 -> a 1-minute window kept 2 hours ahead, so it waits
-  on exit, on a sign-in problem, or when Tesla can't be read for a while
+  on exit, before this Mac sleeps, on a sign-in problem, or when Tesla can't be read for a while
                             -> every car's original schedule goes back
 There is one Wall Charger, so only the car plugged into it draws power.
 
@@ -21,18 +21,24 @@ import asyncio
 import json
 import logging
 import logging.handlers
+import math
 import os
+import re
 import signal
+import subprocess
 import sys
 import time
 from datetime import datetime
 
+import power
 import weather
 from logic import Car, Decision, Reading, State, decide, in_window
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SECRETS = os.path.join(HERE, ".secrets")
 PW_HOLD_FILE = os.path.join(SECRETS, "powerwall_hold.json")
+PW_OWN_FILE = os.path.join(SECRETS, "powerwall_own.json")
+HOME_FILE = os.path.join(SECRETS, "home.json")
 STATE_FILE = os.path.join(HERE, "state.json")
 STATUS_FILE = os.path.join(HERE, "status.json")
 CONFIG_FILE = os.path.join(HERE, "config.json")
@@ -44,9 +50,11 @@ from rivian.exceptions import (  # noqa: E402
     RivianExpiredTokenError, RivianUnauthenticated, RivianApiRateLimitError)
 
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-CAR_PROPS = {"chargerState", "chargerStatus", "batteryLevel", "batteryLimit"}
+CAR_PROPS = {"chargerState", "chargerStatus", "batteryLevel", "batteryLimit", "gnssLocation"}
 CABLE_TOPIC = "charging.session.status"
 CABLE_MAX_AGE_S = 900
+PW_SETTLE_S = 3600     # Tesla's cloud can show the old Powerwall settings for a while after a change
+HOME_RADIUS_M = 1000   # wide, because an address can land a few hundred meters from the charger
 log = logging.getLogger("solar-charger")
 
 
@@ -54,9 +62,29 @@ def backup_file(vid: str) -> str:
     return os.path.join(SECRETS, f"original_schedule_{vid}.json")
 
 
+PRIVATE = [(re.compile(p, re.I), sub) for p, sub in (
+    (r"""((?:latitude|longitude)["']?\s*[:=]\s*)-?\d+(?:\.\d+)?""", r"\1(hidden)"),
+    (r"""(["']din["']\s*:\s*)["'][^"']*["']""", r'\1"(hidden)"'),
+    (r"\b\d{7}-\d{2}-\w--\w+", "(hidden)"),
+    (r"(energy_sites/)\d+", r"\1(hidden)"),
+    (r"[\w.+-]+@[\w-]+\.[\w.]+", "(hidden)"))]
+
+
+def redact(text: str) -> str:
+    """Logs get pasted into bug reports, so no home location, serial numbers or emails."""
+    for pattern, sub in PRIVATE:
+        text = pattern.sub(sub, text)
+    return text
+
+
+class PrivateFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return redact(super().format(record))
+
+
 def setup_logging() -> None:
     os.makedirs(os.path.join(HERE, "logs"), exist_ok=True)
-    fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S")
+    fmt = PrivateFormatter("%(asctime)s %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S")
     fh = logging.handlers.RotatingFileHandler(
         os.path.join(HERE, "logs", "solar-charger.log"), maxBytes=2_000_000, backupCount=5)
     fh.setFormatter(fmt)
@@ -110,6 +138,12 @@ class Charger:
         self.restored: dict[str, list] = {}           # per car id: what the last restore left on the car
         self.tally_at = 0.0
         self.rate0: dict[str, tuple] = {}   # per car name: (time, battery) when charging started
+        self.home_known = False             # Tesla answered where home is (or that it doesn't say)
+        self.lock: asyncio.Lock | None = None  # one check or fallback at a time
+        self.asleep = False                 # from just before the Mac sleeps until it's awake again
+        self.awake_ticks = 0
+        self.resumed = False
+        self.caffeinate: subprocess.Popen | None = None
         self.sun: dict | None = None
         self.sun_data: dict | None = None   # raw forecast, re-summarized every check
         self.sun_at = 0.0
@@ -187,12 +221,33 @@ class Charger:
             log.info("%s %s's schedule: %s", "saved the changed" if have else "backed up",
                      v["name"], json.dumps(orig))
 
+    async def read_home(self) -> None:
+        """Where the Tesla system is. The home in Settings can be just the city, which is fine for
+        the forecast but too far off for a charging schedule or for telling home from away."""
+        try:
+            r = (await asyncio.to_thread(self.pw.client.get_site_config) or {}).get("response")
+        except Exception as e:
+            log.warning("couldn't read the home location from Tesla: %s", e)
+            return
+        if not r:
+            return
+        self.home_known = True
+        g = r.get("geolocation") or {}
+        if g.get("latitude") and g.get("longitude"):
+            write_private(HOME_FILE, {"latitude": g["latitude"], "longitude": g["longitude"]})
+
     def home(self, vid: str) -> dict:
-        # An original schedule can be empty once smart charging is off, so config is the default.
-        orig = self.original.get(vid) or []
-        if orig and orig[0].get("location"):
-            return orig[0]["location"]
-        return self.cfg["home_location"]
+        points = home_points(self.original.get(vid), self.cfg)
+        gps = (self.cars.get(vid) or {}).get("gps")
+        return next((p for p in points if gps and meters(p, gps) < HOME_RADIUS_M), points[0])
+
+    def at_home(self, vid: str) -> bool:
+        """False only when the car's GPS is clearly somewhere else."""
+        gps = (self.cars.get(vid) or {}).get("gps")
+        points = home_points(self.original.get(vid), self.cfg)
+        if not gps or len(points) < 2:  # with only the home in Settings, there's nothing exact to compare
+            return True
+        return any(meters(p, gps) < HOME_RADIUS_M for p in points)
 
     async def send(self, v: dict, schedules: list, why: str) -> bool:
         if self.dry:
@@ -234,9 +289,11 @@ class Charger:
             data = await (await self.rivian.get_vehicle_state(v["id"], set(CAR_PROPS))).json()
             vs = (data.get("data") or {}).get("vehicleState") or {}
             val = lambda k: (vs.get(k) or {}).get("value")  # noqa: E731
+            gps = vs.get("gnssLocation") or {}
             cable = val("chargerStatus") or await self.stream_cable(v)
             self.cars[v["id"]] = {"state": val("chargerState") or "", "cable": cable,
-                                  "battery": val("batteryLevel"), "limit": val("batteryLimit")}
+                                  "battery": val("batteryLevel"), "limit": val("batteryLimit"),
+                                  "gps": gps if gps.get("latitude") and gps.get("longitude") else None}
         self.cars_read_at = time.time()
 
     async def stream_cable(self, v: dict) -> str | None:
@@ -346,6 +403,8 @@ class Charger:
                 await self.fall_back("Tesla unreadable")
             return
 
+        if not self.home_known:
+            await self.read_home()
         b = self.cfg["backup"]
         busy = (p["solar"] > 200 or self.state.mode != "idle"
                 or (b["enabled"] and in_window(now, b["start"], b["end"])))
@@ -361,11 +420,13 @@ class Charger:
             cable = c.get("cable")
             plugged = (cable != "chrgr_sts_not_connected" if cable
                        else c["state"] not in ("", "charging_disconnected"))
-            car = Car(v["name"], "active" in c["state"], float(c["battery"]), float(c["limit"] or 100), plugged)
+            drawing, away = "active" in c["state"], not self.at_home(v["id"])
+            car = Car(v["name"], drawing and not away, float(c["battery"]), float(c["limit"] or 100),
+                      plugged and not away)
             cars.append(car)
             status_cars.append({"name": car.name, "battery": round(car.battery, 1), "limit": car.limit,
                                 "charging": car.charging, "state": c["state"],
-                                "plugged": car.plugged,
+                                "plugged": car.plugged, "away": away, "charging_away": drawing and away,
                                 "pct_per_h": self.charge_rate(car)})
         if not cars:
             return
@@ -432,8 +493,7 @@ class Charger:
     async def hold_powerwalls(self, want: bool) -> None:
         """While a car charges from the grid, keep the Powerwalls out of it: Backup-only mode
         (no discharging while the grid is up) with grid charging off (no refilling from the
-        grid). Afterwards they go back to the settings in config "powerwalls_normally", not to
-        a fresh reading, because Tesla's cloud is slow to show a change it just made.
+        grid). Afterwards they go back to the settings they had before, see own_settings().
         A raised backup reserve alone isn't enough: a Powerwall 3 discharged below it.
 
         The hold file is there from the first try until the release is accepted, and has "v": 2
@@ -450,12 +510,22 @@ class Charger:
                 log.info("DRY RUN, would hold the Powerwalls in Backup-only mode")
                 return
             held = {k: v for k, v in (held or {}).items() if k != "v"}
+            if not held.get("before"):
+                held["before"] = await self.own_settings()
+                if not held["before"]:
+                    log.warning("couldn't read the Powerwalls' own settings, so they aren't held yet")
+                    return
             write_private(PW_HOLD_FILE, held)
-            res = await self.tell_tesla(self.pw.set_mode, "backup")
-            log.info("holding the Powerwalls: Backup-only (%s)", json.dumps(res)[:160])
-            res2 = await self.tell_tesla(self.pw.set_grid_charging, False)
-            log.info("holding the Powerwalls: grid charging off (%s)", json.dumps(res2)[:160])
-            if accepted(res) and accepted(res2):
+            ok = True
+            if held["before"]["mode"] != "backup":
+                res = await self.tell_tesla(self.pw.set_mode, "backup")
+                log.info("holding the Powerwalls: Backup-only (%s)", json.dumps(res)[:200])
+                ok = accepted(res)
+            if held["before"]["grid_charging"]:
+                res = await self.tell_tesla(self.pw.set_grid_charging, False)
+                log.info("holding the Powerwalls: grid charging off (%s)", json.dumps(res)[:200])
+                ok = ok and accepted(res)
+            if ok:
                 write_private(PW_HOLD_FILE, {**held, "v": 2})
             else:
                 log.warning("Tesla didn't take the Powerwall hold, trying again at the next check")
@@ -464,21 +534,48 @@ class Charger:
                 return
             held.pop("v", None)
             write_private(PW_HOLD_FILE, held)
-            normal = {"mode": "self_consumption", "grid_charging": True,
-                      **(self.cfg.get("powerwalls_normally") or {})}
-            res = await self.tell_tesla(self.pw.set_mode, normal["mode"])
-            res2 = await self.tell_tesla(self.pw.set_grid_charging, bool(normal["grid_charging"]))
-            log.info("released the Powerwalls: %s, grid charging %s (%s %s)", normal["mode"],
-                     "on" if normal["grid_charging"] else "off", json.dumps(res)[:120], json.dumps(res2)[:120])
-            ok = accepted(res) and accepted(res2)
+            own, ok = held.get("before") or self.assumed_settings(), True
+            if own["mode"] != "backup":
+                res = await self.tell_tesla(self.pw.set_mode, own["mode"])
+                log.info("released the Powerwalls: back to %s (%s)", own["mode"], json.dumps(res)[:200])
+                ok = accepted(res)
+            if own["grid_charging"]:
+                res = await self.tell_tesla(self.pw.set_grid_charging, True)
+                log.info("released the Powerwalls: grid charging back on (%s)", json.dumps(res)[:200])
+                ok = ok and accepted(res)
             if "original" in held:  # a reserve raised by an older version
                 r3 = await self.tell_tesla(self.pw.set_reserve, held["original"])
                 log.info("released the Powerwalls: reserve back to %s%%", held["original"])
                 ok = ok and accepted(r3)
             if ok:
+                write_private(PW_OWN_FILE, {**own, "at": time.time()})
                 os.remove(PW_HOLD_FILE)
             else:
                 log.warning("Tesla didn't take the Powerwall release, trying again at the next check")
+
+    def assumed_settings(self) -> dict:
+        """What versions before 1.0.1 always went back to, for a hold one of them started."""
+        n = self.cfg.get("powerwalls_normally") or {}
+        return {"mode": n.get("mode", "self_consumption"), "grid_charging": bool(n.get("grid_charging", True))}
+
+    async def own_settings(self) -> dict | None:
+        """The owner's Powerwall mode and grid charging, read right before a hold. Tesla's cloud
+        is slow to show a change, so soon after a release it's what that release put back."""
+        last = read_json(PW_OWN_FILE)
+        if last and time.time() - last.get("at", 0) < PW_SETTLE_S:
+            return {k: last[k] for k in ("mode", "grid_charging")}
+        try:
+            r = (await asyncio.to_thread(self.pw.client.get_site_config, True) or {}).get("response") or {}
+        except Exception as e:
+            log.warning("Powerwall settings unreadable: %s", e)
+            return None
+        if not r.get("default_real_mode"):
+            return None
+        off = (r.get("components") or {}).get("disallow_charge_from_grid_with_solar_installed")
+        own = {"mode": r["default_real_mode"], "grid_charging": not off}
+        if own == {"mode": "backup", "grid_charging": False} and self.cfg.get("powerwalls_normally"):
+            return self.assumed_settings()  # an older version's hold that Tesla still shows
+        return own
 
     async def tell_tesla(self, command, value) -> dict | None:
         try:
@@ -505,19 +602,64 @@ class Charger:
             self.state = State()
             self.save_state()
 
+    # ---------- sleep ----------
+    def keep_awake(self) -> None:
+        """Keep a plugged-in Mac from sleeping (caffeinate -s does nothing on battery)."""
+        want = self.cfg.get("keep_awake", True)
+        running = self.caffeinate is not None and self.caffeinate.poll() is None
+        if want and not running:
+            self.caffeinate = subprocess.Popen(["/usr/bin/caffeinate", "-s", "-w", str(os.getpid())])
+        elif not want and running:
+            self.caffeinate.terminate()
+            self.caffeinate.wait()
+
+    async def before_sleep(self) -> None:
+        self.asleep, self.awake_ticks = True, 0
+        async with self.lock:
+            await self.fall_back("this Mac is going to sleep")
+
+    def woke(self) -> None:
+        if self.asleep:
+            log.info("this Mac is awake again")
+            self.asleep, self.resumed, self.tesla_ok_at = False, True, time.time()
+
+    def still_asleep(self, late_s: float) -> bool:
+        """A sleeping Mac wakes in the background for a minute now and then, too short to charge.
+        If it never says it's awake, ten minutes on time in a row mean it is."""
+        self.awake_ticks = self.awake_ticks + 1 if late_s < 10 else 0
+        if self.asleep and self.awake_ticks >= 10:
+            self.woke()
+        return self.asleep
+
     async def run(self, once: bool) -> None:
+        self.lock = asyncio.Lock()
+        await self.read_home()
         await self.ensure_backups()
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, stop.set)
+        if not once and not self.dry:
+            if not power.watch(
+                    lambda: asyncio.run_coroutine_threadsafe(self.before_sleep(), loop).result(25),
+                    lambda: loop.call_soon_threadsafe(self.woke)):
+                log.warning("can't tell when this Mac sleeps")
         names = " and ".join(v["name"] for v in self.active) or "no cars"
         log.info("started%s for %s", " (dry run)" if self.dry else "", names)
         try:
+            due = time.time()
             while not stop.is_set():
                 lock_down()
+                pause = self.cfg["check_every_s"]
+                if not once and not self.dry:
+                    self.keep_awake()
                 try:
-                    await self.check()
+                    async with self.lock:
+                        if not self.still_asleep(time.time() - due):
+                            if self.resumed:  # a schedule may have changed in the Rivian app meanwhile
+                                await self.ensure_backups()
+                                self.resumed = False
+                            await self.check()
                 except (RivianUnauthenticated, RivianExpiredTokenError) as e:
                     log.error("Rivian sign-in expired (%s). Run signin.sh again.", e)
                     msg = "Rivian sign-in expired. Run signin.sh in the solar-charger folder."
@@ -526,20 +668,44 @@ class Charger:
                     return
                 except RivianApiRateLimitError:
                     log.warning("Rivian rate limit, waiting 5 minutes")
-                    await asyncio.sleep(300)
+                    pause = 300
                 except Exception as e:
                     log.exception("check failed: %s", e)
                 if once:
                     break
+                due = time.time() + pause
                 try:
-                    await asyncio.wait_for(stop.wait(), self.cfg["check_every_s"])
+                    await asyncio.wait_for(stop.wait(), pause)
                 except asyncio.TimeoutError:
                     pass
         finally:
             if not once:
-                await self.fall_back("service stopped")
+                async with self.lock:
+                    await self.fall_back("service stopped")
             await self.rivian.close()
             log.info("stopped")
+
+
+def read_json(path: str) -> dict | None:
+    try:
+        return json.load(open(path))
+    except (OSError, ValueError):
+        return None
+
+
+def meters(a: dict, b: dict) -> float:
+    """Distance between two nearby points, close enough for telling home from away."""
+    lat = math.radians((a["latitude"] + b["latitude"]) / 2)
+    return 111_320 * math.hypot(a["latitude"] - b["latitude"],
+                                (a["longitude"] - b["longitude"]) * math.cos(lat))
+
+
+def home_points(orig: list | None, cfg: dict) -> list[dict]:
+    """Where home may be, best first: the car's own saved schedules, the Tesla system's address,
+    then the home in Settings."""
+    points = [e["location"] for e in orig or [] if e.get("location")]
+    tesla = read_json(HOME_FILE)
+    return points + ([tesla] if tesla else []) + [cfg["home_location"]]
 
 
 def accepted(res) -> bool:
@@ -549,10 +715,7 @@ def accepted(res) -> bool:
 
 
 def holding() -> bool:
-    try:
-        return json.load(open(PW_HOLD_FILE)).get("v") == 2
-    except (OSError, ValueError, AttributeError):
-        return False
+    return (read_json(PW_HOLD_FILE) or {}).get("v") == 2
 
 
 def cable_status(connection: str) -> str:
@@ -579,6 +742,11 @@ def original_variants(sched: list) -> list[list]:
 
 
 async def restore(cfg: dict) -> None:
+    if os.path.exists(PW_HOLD_FILE):  # the last stop couldn't reach Tesla
+        c = Charger(cfg, False)
+        await c.hold_powerwalls(False)
+        await c.rivian.close()
+        print("Powerwalls: " + ("still held, try again" if os.path.exists(PW_HOLD_FILE) else "own settings restored"))
     async with Rivian(**json.load(open(os.path.join(SECRETS, "rivian.json")))) as r:
         for v in cfg["vehicles"]:
             path = backup_file(v["id"])
@@ -588,7 +756,7 @@ async def restore(cfg: dict) -> None:
             orig = json.load(open(path))
             variants = original_variants(orig)
             amps = max((e.get("amperage") or 0 for e in orig), default=0) or cfg["max_amps"]
-            loc = orig[-1]["location"] if orig else cfg["home_location"]
+            loc = home_points(orig, cfg)[0]
             reset = [{"weekDays": DAYS, "startTime": 0, "duration": 1440, "location": loc,
                       "amperage": amps, "enabled": True}]  # see Charger.send_original
             resp = await (await r.set_charging_schedules(v["id"], reset)).json()

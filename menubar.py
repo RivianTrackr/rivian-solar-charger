@@ -158,6 +158,8 @@ def summary(s: dict, on: bool, reachable: bool = True) -> str:
         if "no more sun" in reason:
             return f"Grid charging {who}, no sun left"
         return f"Backup charging {who} at {amps} A"
+    if grid_start_text(s):
+        return f"Grid charging starts at {grid_start_text(s)}"
     if "limits" in reason:
         return "Both cars are charged" if len(cars) != 1 else f"{cars[0]['name']} is charged"
     if "no car plugged in" in reason:
@@ -171,6 +173,12 @@ def summary(s: dict, on: bool, reachable: bool = True) -> str:
     if "Powerwalls" in reason:
         return f"Waiting for Powerwalls to reach {start_level(s)}%"
     return "Waiting for extra solar" if reason else "Starting…"
+
+
+def grid_start_text(s: dict) -> str | None:
+    """"11:00 PM" while charging from the grid waits for the start time in Settings."""
+    m = re.search(r"waiting for (\d\d:\d\d) to charge", s.get("reason") or "")
+    return clock(datetime.strptime(m[1], "%H:%M")) if m else None
 
 
 def car_names() -> str:
@@ -288,7 +296,10 @@ def view(snap: dict, busy: bool = False, now: datetime | None = None) -> dict:
         pct, limit = c["battery"], c.get("limit") or 100
         plugged = c.get("plugged", c.get("charging"))
         row = {"name": c["name"], "pct": pct, "limit": limit, "tone": "gray", "tag": None, "dim": False}
-        if c.get("charging"):
+        if c.get("away"):
+            row["meta"] = "Charging away from home" if c.get("charging_away") else "Away from home"
+            row["dim"] = True
+        elif c.get("charging"):
             row["tone"] = "green" if mode == "solar" else "gold"
             row["meta"] = f"Charging to {limit:.0f}%"
             rate = c.get("pct_per_h")
@@ -303,6 +314,8 @@ def view(snap: dict, busy: bool = False, now: datetime | None = None) -> dict:
         elif plugged and charging:
             row["tag"] = "Next up"
             row["meta"] = f"Plugged in, starts when {charging[0]['name']} is done"
+        elif plugged and on and grid_start_text(s):
+            row["meta"] = f"Plugged in, starts at {grid_start_text(s)}"
         elif plugged:
             row["meta"] = "Plugged in, waiting for extra solar" if on and day else "Plugged in"
         else:
