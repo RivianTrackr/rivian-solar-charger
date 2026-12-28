@@ -31,7 +31,8 @@ pause() { read "?${D}Press Return to continue.${N} " </dev/tty; }
 # Works from the app folder or straight from GitHub:
 #   /bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/RivianTrackr/rivian-solar-charger/main/install.sh)" - --uninstall
 if [[ $1 == --uninstall ]]; then
-  [[ -f "${0:A:h}/solar_charger.py" ]] && DIR="${0:A:h}"
+  # only when this script is a file: straight from GitHub, $0 is no path and would mean the current folder
+  [[ -f $0 && -f "${0:A:h}/solar_charger.py" ]] && DIR="${0:A:h}"
   step "Removing Solar Charger for Rivian"
   U="gui/$(id -u)"
   # Stopping the service gives each car its own charging schedule back and returns the
@@ -56,7 +57,7 @@ if [[ $1 == --uninstall ]]; then
     rm -f "$HOME/Library/LaunchAgents/$label.plist"
   done
   rm -rf "$HOME/Library/Caches/solar-charger" "$HOME/Library/Application Support/solar-charger" \
-         "$HOME"/Library/Logs/solar-charger-*.log
+         "$HOME"/Library/Logs/solar-charger-*.log(N)  # (N): fine when there are none
   ok "Removed the menu bar icon and login items."
   if [[ -d $DIR ]]; then
     if ask "Also delete $DIR, with your settings and sign-ins?" y; then

@@ -5,7 +5,8 @@ cd "${0:A:h}"; mkdir -p .secrets; chmod 700 .secrets
 which=${1:-both}
 
 if [[ $which == rivian || $which == both ]]; then
-  .venv/bin/python - <<'PY'
+  # the script comes in on 3, so the keyboard stays free for the email and the text code
+  .venv/bin/python /dev/fd/3 3<<'PY'
 import asyncio, getpass, json, os
 from rivian import Rivian
 async def main():

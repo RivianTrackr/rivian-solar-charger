@@ -2,6 +2,13 @@
 
 New features get a minor version (1.1.0). Fixes and polish get a patch version (1.0.1).
 
+## 1.0.3 (2026-12-28)
+
+### Fixed
+- The installer's Rivian sign-in stopped with an error before you could type your email, so a new install couldn't finish. Signing in again from Settings had the same problem.
+- Uninstalling stopped with an error before it asked about deleting the folder with your settings and sign-ins.
+- The one-line uninstall no longer offers to delete a copy of the code when you run it from inside that copy.
+
 ## 1.0.1 (2026-12-27)
 
 Changes so it works in more homes, not just the one it was built in.
