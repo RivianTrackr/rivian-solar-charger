@@ -32,7 +32,9 @@ def plist(label: str, args: list[str], keep_alive: bool, log: str) -> dict:
 
 def spec(kind: str, remote: str | None) -> tuple[str, dict]:
     if kind == "service":
-        return SERVICE, plist(SERVICE, [os.path.join(HERE, "solar_charger.py")], True, "launchd")
+        data = plist(SERVICE, [os.path.join(HERE, "solar_charger.py")], True, "launchd")
+        data["ExitTimeOut"] = 60  # macOS allows 5 s by default, too short to put two cars' schedules back
+        return SERVICE, data
     if kind == "menubar":
         label = MENUBAR + ("-remote" if remote else "")
         args = [os.path.join(HERE, "menubar.py")] + (["--remote", remote] if remote else [])
@@ -55,7 +57,7 @@ def install(kind: str, remote: str | None = None) -> None:
     launchctl("bootout", f"gui/{os.getuid()}/{label}")
     with open(path, "wb") as f:
         plistlib.dump(data, f)
-    for attempt in range(10):  # a just-stopped agent can take a moment to go away
+    for attempt in range(75):  # a stopping service takes a moment to put the schedules back
         if not launchctl("bootstrap", f"gui/{os.getuid()}", path):
             break
         time.sleep(1)

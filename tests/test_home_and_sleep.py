@@ -1,6 +1,8 @@
 import asyncio
+import json
 import logging
 import os
+import re
 import sys
 import tempfile
 import time
@@ -8,6 +10,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import agents  # noqa: E402
 import power  # noqa: E402
 try:
     import solar_charger as sc
@@ -75,6 +78,53 @@ class HomeTest(unittest.TestCase):
             self.assertNotIn(secret, text)
         self.assertIn("32 A", text)
         self.assertNotIn("TG99", sc.redact("gateway 7654321-21-M--TG99 busy"))
+
+
+@unittest.skipIf(sc is None, "service libraries not installed")
+class StopTest(unittest.TestCase):
+    """macOS can kill a stopping service before the cars have their schedules back."""
+
+    def setUp(self):
+        logging.disable(logging.CRITICAL)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.patch = mock.patch.object(sc, "STATE_FILE", os.path.join(self.tmp.name, "state.json"))
+        self.patch.start()
+        c = self.c = sc.Charger.__new__(sc.Charger)
+        c.vehicles = [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}, {"id": "c", "name": "C"}]
+        c.original, c.restored, c.today = {"a": [], "b": [], "c": []}, {}, {}
+        c.written = {"a": {"kind": "charge", "amps": 32, "until": time.time() + 2000},
+                     "b": {"kind": "idle", "amps": 0, "until": time.time() + 7000},
+                     "c": {"kind": "original"}}
+        c.dry = c.fallen_back = False
+        c.state = sc.State()
+        c.hold_powerwalls = mock.AsyncMock()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.tmp.cleanup()
+        logging.disable(logging.NOTSET)
+
+    def saved(self):
+        with open(sc.STATE_FILE) as f:
+            text = f.read()
+        with open(os.path.join(sc.HERE, "install.sh")) as f:  # the uninstaller looks at the same file
+            pattern = re.search(r"grep -qsE '([^']+)'", f.read()).group(1)
+        return {k: w["kind"] for k, w in json.loads(text)["written"].items()}, bool(re.search(pattern, text))
+
+    def test_a_stop_cut_short_is_known_to_be_unfinished(self):
+        self.c.send_original = mock.AsyncMock(side_effect=[True, SystemExit])
+        with self.assertRaises(SystemExit):
+            asyncio.run(self.c.fall_back("service stopped"))
+        self.assertEqual(self.saved(), ({"a": "restoring", "b": "restoring", "c": "original"}, True))
+
+    def test_a_finished_stop_leaves_nothing_to_do(self):
+        self.c.send_original = mock.AsyncMock(return_value=True)
+        asyncio.run(self.c.fall_back("service stopped"))
+        self.assertEqual(self.c.send_original.await_count, 2)
+        self.assertEqual(self.saved(), ({"c": "original"}, False))
+
+    def test_the_service_gets_time_to_stop(self):
+        self.assertEqual(agents.spec("service", None)[1]["ExitTimeOut"], 60)
 
 
 @unittest.skipIf(sc is None, "service libraries not installed")

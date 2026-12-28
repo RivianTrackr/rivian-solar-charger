@@ -2,6 +2,13 @@
 
 New features get a minor version (1.1.0). Fixes and polish get a patch version (1.0.1).
 
+## 1.0.4 (2026-12-28)
+
+### Fixed
+- Switching off, updating and uninstalling now wait until every car has its own schedule back. macOS could stop the app after 5 seconds, before the last car was done.
+- If that still gets cut short, for example by a crash, the app sets the schedules again the next time it starts.
+- The uninstaller checks that every car and Powerwall has its own settings back, and tells you if one doesn't.
+
 ## 1.0.3 (2026-12-28)
 
 ### Fixed

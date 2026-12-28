@@ -140,7 +140,12 @@ def install(tag: str) -> None:
     uid = os.getuid()
     for label in AGENTS:
         if subprocess.run(["launchctl", "print", f"gui/{uid}/{label}"], capture_output=True).returncode == 0:
-            subprocess.run(["launchctl", "kickstart", "-k", f"gui/{uid}/{label}"], capture_output=True)
+            if label == AGENTS[0]:  # installed again, so changes to its login item arrive too
+                cmd = [os.path.join(HERE, ".venv", "bin", "python"), os.path.join(HERE, "agents.py"),
+                       "install", "service"]
+            else:
+                cmd = ["launchctl", "kickstart", "-k", f"gui/{uid}/{label}"]
+            subprocess.run(cmd, capture_output=True)
 
 
 def notify(text: str) -> None:

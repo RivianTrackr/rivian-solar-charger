@@ -592,10 +592,14 @@ class Charger:
             return
         log.warning("falling back to the original schedules: %s", why)
         ok = True
-        for v in self.vehicles:
-            already = (self.written.get(v["id"]) or {}).get("kind") == "original"
-            if v["id"] in self.original and not already:  # a car switched off already has its own
-                ok &= await self.send_original(v, f"fallback: {why}")
+        todo = [v for v in self.vehicles if v["id"] in self.original  # a car switched off already has its own
+                and (self.written.get(v["id"]) or {}).get("kind") != "original"]
+        # Written down first: if this is cut short, the next start knows it can't count on what
+        # the cars hold, and the uninstaller knows to finish it.
+        self.written.update({v["id"]: {"kind": "restoring"} for v in todo})
+        self.save_state()
+        for v in todo:
+            ok &= await self.send_original(v, f"fallback: {why}")
         if ok:
             self.fallen_back = True
             self.written = {k: w for k, w in self.written.items() if w.get("kind") == "original"}
@@ -747,6 +751,7 @@ async def restore(cfg: dict) -> None:
         await c.hold_powerwalls(False)
         await c.rivian.close()
         print("Powerwalls: " + ("still held, try again" if os.path.exists(PW_HOLD_FILE) else "own settings restored"))
+    failed = os.path.exists(PW_HOLD_FILE)
     async with Rivian(**json.load(open(os.path.join(SECRETS, "rivian.json")))) as r:
         for v in cfg["vehicles"]:
             path = backup_file(v["id"])
@@ -770,6 +775,10 @@ async def restore(cfg: dict) -> None:
                 print(f"{v['name']}: {'restored' if ok else 'rejected'} {len(sched)} schedule(s)")
                 if ok:
                     break
+            else:
+                failed = True
+    if failed:  # keep state.json, so it's clear this isn't finished
+        raise SystemExit("Not everything is back yet. Try again.")
     if os.path.exists(STATE_FILE):
         os.remove(STATE_FILE)
 

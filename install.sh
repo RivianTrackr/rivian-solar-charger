@@ -36,21 +36,25 @@ if [[ $1 == --uninstall ]]; then
   step "Removing Solar Charger for Rivian"
   U="gui/$(id -u)"
   # Stopping the service gives each car its own charging schedule back and returns the
-  # Powerwalls to their normal settings. Give it a moment to finish.
+  # Powerwalls to their normal settings. Give it time to finish.
+  was_on=
   if launchctl print "$U/local.solar-charger" >/dev/null 2>&1; then
+    was_on=1
+    say "Giving your cars and Powerwalls their own settings back…"
     launchctl bootout "$U/local.solar-charger" 2>/dev/null || true
-    for i in {1..30}; do launchctl print "$U/local.solar-charger" >/dev/null 2>&1 || break; sleep 1; done
-    # still there when the service couldn't reach Tesla as it stopped
-    if [[ -f "$DIR/.secrets/powerwall_hold.json" ]]; then
-      (cd "$DIR" && .venv/bin/python solar_charger.py --restore >/dev/null 2>&1) || true
-    fi
-    if [[ -f "$DIR/.secrets/powerwall_hold.json" ]]; then
-      fail "Couldn't reach Tesla to put your Powerwalls back. Check your internet, then run this again."
-    fi
-    ok "Charging stopped. Each car has its own Rivian schedule back."
-  elif [[ -x "$DIR/.venv/bin/python" && -f "$DIR/.secrets/rivian.json" ]]; then
+    for i in {1..65}; do launchctl print "$U/local.solar-charger" >/dev/null 2>&1 || break; sleep 1; done
+  fi
+  # state.json still lists a schedule when the service was cut short or couldn't reach Rivian
+  unfinished() { [[ -f "$DIR/.secrets/powerwall_hold.json" ]] || grep -qsE '"kind": "(charge|idle|restoring)"' "$DIR/state.json"; }
+  if unfinished; then
+    was_on=1
     (cd "$DIR" && .venv/bin/python solar_charger.py --restore >/dev/null 2>&1) || true
-    ok "Each car has its own Rivian schedule back."
+  fi
+  if unfinished; then
+    say "${R}Couldn't give every car and Powerwall its own settings back.${N} Check your internet and try again."
+    ask "Remove the app anyway? You'd have to check their settings in the Rivian and Tesla apps." n || exit 1
+  elif [[ -n $was_on ]]; then
+    ok "Charging stopped. Each car has its own Rivian schedule back."
   fi
   for label in local.solar-charger local.solar-charger-menubar local.solar-charger-menubar-remote local.solar-charger-update; do
     launchctl bootout "$U/$label" 2>/dev/null || true
