@@ -2,6 +2,11 @@
 
 New features get a minor version (1.1.0). Fixes and polish get a patch version (1.0.1).
 
+## 1.0.1 (2026-12-27)
+
+### Fixed
+- An R2 no longer shows as plugged in when it isn't. Its cable is now read from Rivian's live data stream, since an R2 doesn't report it the way an R1 does.
+
 ## 1.0.0 (2026-12-21)
 
 The first public release.

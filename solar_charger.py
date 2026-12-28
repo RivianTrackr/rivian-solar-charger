@@ -39,12 +39,14 @@ CONFIG_FILE = os.path.join(HERE, "config.json")
 os.environ.setdefault("PW_AUTH_PATH", SECRETS)
 
 import pypowerwall  # noqa: E402
-from rivian import Rivian  # noqa: E402
+from rivian import Rivian, parallax  # noqa: E402
 from rivian.exceptions import (  # noqa: E402
     RivianExpiredTokenError, RivianUnauthenticated, RivianApiRateLimitError)
 
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 CAR_PROPS = {"chargerState", "chargerStatus", "batteryLevel", "batteryLimit"}
+CABLE_TOPIC = "charging.session.status"
+CABLE_MAX_AGE_S = 900
 log = logging.getLogger("solar-charger")
 
 
@@ -99,6 +101,8 @@ class Charger:
         self.written: dict[str, dict] = {}            # per car id: last schedule sent
         self.cars: dict[str, dict] = {}               # per car id: latest reading
         self.cars_read_at = 0.0
+        self.cables: dict[str, tuple] = {}            # per car id: (connectionState, when it arrived)
+        self.cable_stops: dict[str, object] = {}      # per car id: ends its cable subscription
         self.tesla_ok_at = time.time()
         self.fallen_back = False
         self.original: dict[str, list] = {}
@@ -230,9 +234,42 @@ class Charger:
             data = await (await self.rivian.get_vehicle_state(v["id"], set(CAR_PROPS))).json()
             vs = (data.get("data") or {}).get("vehicleState") or {}
             val = lambda k: (vs.get(k) or {}).get("value")  # noqa: E731
-            self.cars[v["id"]] = {"state": val("chargerState") or "", "cable": val("chargerStatus"),
+            cable = val("chargerStatus") or await self.stream_cable(v)
+            self.cars[v["id"]] = {"state": val("chargerState") or "", "cable": cable,
                                   "battery": val("batteryLevel"), "limit": val("batteryLimit")}
         self.cars_read_at = time.time()
+
+    async def stream_cable(self, v: dict) -> str | None:
+        """An R2 has no chargerStatus, only a connectionState on Rivian's live stream. Subscribe
+        once per car: the current value comes right away, then every change. A value older than
+        CABLE_MAX_AGE_S is asked for again. None when there's no recent value."""
+        vid = v["id"]
+        fresh = lambda: vid in self.cables and time.time() - self.cables[vid][1] < CABLE_MAX_AGE_S  # noqa: E731
+        if fresh():
+            return cable_status(self.cables[vid][0])
+
+        def on_message(m: dict) -> None:
+            msg = ((m.get("payload") or {}).get("data") or {}).get("parallaxMessages") or {}
+            if msg.get("rvm") == CABLE_TOPIC:
+                d = parallax.decode_parallax_message(msg["rvm"], msg["payload"]) or {}
+                if d.get("connectionState"):
+                    self.cables[vid] = (d["connectionState"], time.time())
+
+        try:
+            stop = self.cable_stops.pop(vid, None)
+            if stop:
+                await stop()
+            stop = await self.rivian.subscribe_for_parallax_messages(vid, on_message, [CABLE_TOPIC])
+            if stop:
+                self.cable_stops[vid] = stop
+                for _ in range(25):  # the first value takes about a second
+                    if fresh():
+                        return cable_status(self.cables[vid][0])
+                    await asyncio.sleep(0.2)
+            log.warning("no cable reading for %s", v["name"])
+        except Exception as e:
+            log.warning("no cable reading for %s: %r", v["name"], e)
+        return None
 
     async def refresh_sun(self) -> None:
         w = self.cfg.get("weather") or {}
@@ -485,6 +522,11 @@ class Charger:
                 await self.fall_back("service stopped")
             await self.rivian.close()
             log.info("stopped")
+
+
+def cable_status(connection: str) -> str:
+    """The live stream's connectionState in chargerStatus terms."""
+    return "chrgr_sts_not_connected" if connection == "disconnected" else f"stream_{connection}"
 
 
 def sched_key(sched: list | None) -> list:
