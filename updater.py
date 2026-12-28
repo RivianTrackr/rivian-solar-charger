@@ -26,7 +26,8 @@ from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = "RivianTrackr/rivian-solar-charger"
-KEEP = {"config.json", ".secrets", ".venv", "logs", "state.json", "status.json", "__pycache__"}
+KEEP = {"config.json", ".secrets", ".venv", "logs", "state.json", "status.json", "update.json",
+        "__pycache__"}
 AGENTS = ["local.solar-charger", "local.solar-charger-menubar", "local.solar-charger-menubar-remote"]
 CHARGING = {"solar", "backup"}
 LOG = os.path.join(HERE, "logs", "update.log")
@@ -155,6 +156,7 @@ def install(tag: str) -> None:
         r = subprocess.run([os.path.join(HERE, ".venv", "bin", "python"), "-m", "pip", "install",
                             "--quiet", *pkgs], capture_output=True, text=True)
         log("updated Python packages" if r.returncode == 0 else f"pip failed: {r.stderr[-300:]}")
+    tell_about(None)
     notify(f"Updated to {tag.lstrip('v')}. See what's new in Settings, under Advanced.")
     try:
         os.setsid()  # when the menu started this, restarting the menu mustn't stop it halfway
@@ -174,6 +176,24 @@ def install(tag: str) -> None:
 def notify(text: str) -> None:
     subprocess.run(["osascript", "-e", f'display notification "{text}" with title "Solar Charger for Rivian"'],
                    capture_output=True, timeout=10)
+
+
+def tell_about(new: str | None) -> None:
+    """With automatic installs off: one notification per new version, and update.json, which has
+    the menu offer it until it's installed. None clears it."""
+    path = os.path.join(HERE, "update.json")
+    try:
+        with open(path) as f:
+            told = json.load(f).get("available")
+    except (OSError, ValueError, AttributeError):
+        told = None
+    if new is None:
+        if os.path.exists(path):
+            os.remove(path)
+    elif new != told:
+        with open(path, "w") as f:
+            json.dump({"available": new}, f)
+        notify(f"Version {new} is available. Install it from the menu bar.")
 
 
 def main(args: list[str]) -> int:
@@ -202,9 +222,11 @@ def main(args: list[str]) -> int:
         print(f"installed {have}, latest {tag.lstrip('v')}")
         return 0
     if not is_newer(tag, have):
+        tell_about(None)
         return 0
     if "--auto" in args:
         if not auto_on():
+            tell_about(tag.lstrip("v"))
             return 0
         why = busy()
         if why:

@@ -401,7 +401,8 @@ class SettingsWindow(NSObject):
         advanced = page([
             ("Updates", [
                 row("Install automatically", self.auto_update,
-                    "New versions from GitHub install by themselves, only while no car is charging."),
+                    "New versions from GitHub install by themselves, only while no car is charging. "
+                    "When this is off, you're told about them instead."),
                 row(f"Version {self.extras.get('version', '')}", updates),
             ], None),
             ("Sleep", [

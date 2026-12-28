@@ -97,6 +97,8 @@
   .foot{display:flex;align-items:center;gap:2px;padding-top:2px}
   .foot button{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:7px;font-size:13px}
   .foot .grow{flex:1}
+  .foot .new{color:#8a5800;font-weight:600}
+  @media (prefers-color-scheme:dark){.foot .new{color:#ffd27a}}
   .busy{opacity:.6;pointer-events:none}
 </style></head>
 <body>
@@ -153,6 +155,7 @@ function render(v) {
   <div class="foot">
     <button data-msg="settings" ${v.reachable ? '' : 'disabled'}>${sf('gearshape')}Settings</button>
     <span class="grow"></span>
+    ${v.update ? `<button class="new" data-msg="update">Version ${esc(v.update)} is available</button><span class="grow"></span>` : ''}
     <button data-msg="about">About</button>
   </div>`;
   document.getElementById('sw').onclick = (e) => post('toggle', e.currentTarget);

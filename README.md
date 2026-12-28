@@ -59,7 +59,7 @@ Passwords are never saved. Only the session tokens Rivian and Tesla hand back ar
 
 When it's done, turn off smart charging for home in the Rivian app, then click the sun icon in the menu bar and switch it on.
 
-- **Updates:** new releases from this repo install by themselves, checked every 6 hours and only while no car is charging. Your settings and sign-ins are kept. Turn it off, or check now, in Settings under Advanced.
+- **Updates:** new releases from this repo install by themselves, checked every 6 hours and only while no car is charging. Your settings and sign-ins are kept. Turn it off, or check now, in Settings under Advanced. With it off, a notification and the menu tell you about a new version instead.
 
 Prefer git? Clone the repo anywhere and run `./install.sh` inside it. A git clone updates with `git pull` instead.
 

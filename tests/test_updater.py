@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import updater  # noqa: E402
@@ -48,6 +49,32 @@ class UpdaterTest(unittest.TestCase):
             self.assertEqual(open(f"{dest}/config.json").read(), "mine")
             self.assertEqual(open(f"{dest}/.secrets/x").read(), "mine")
             self.assertEqual(updater.copy_release(src, dest), [])
+
+    def test_tells_once_per_version_when_automatic_installs_are_off(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(updater, "HERE", d), \
+                mock.patch.object(updater, "LOG", f"{d}/logs/update.log"), \
+                mock.patch.object(updater, "notify") as notify, mock.patch.object(updater, "install") as install, \
+                mock.patch.object(updater, "latest", return_value="v1.3.0") as latest:
+            write(f"{d}/version.py", '__version__ = "1.2.0"')
+            write(f"{d}/config.json", '{"auto_update": false}')
+            updater.main(["--auto"])
+            updater.main(["--auto"])
+            self.assertEqual(notify.call_count, 1)
+            self.assertIn("1.3.0", notify.call_args[0][0])
+            latest.return_value = "v1.3.1"
+            updater.main(["--auto"])
+            self.assertEqual(notify.call_count, 2)
+            with open(f"{d}/update.json") as f:
+                self.assertEqual(f.read(), '{"available": "1.3.1"}')
+            install.assert_not_called()
+            write(f"{d}/version.py", '__version__ = "1.3.1"')  # installed by hand
+            updater.main(["--auto"])
+            self.assertFalse(os.path.exists(f"{d}/update.json"))
+            latest.return_value = "v1.4.0"
+            write(f"{d}/config.json", "{}")                    # automatic installs back on
+            updater.main(["--auto"])
+            install.assert_called_once_with("v1.4.0")
+            self.assertEqual(notify.call_count, 2)
 
     def test_waits_while_a_car_charges(self):
         with tempfile.TemporaryDirectory() as d:

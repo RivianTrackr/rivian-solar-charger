@@ -3,6 +3,7 @@
 logs/
 state.json
 status.json
+update.json
 config.json
 config.json.tmp
 __pycache__/

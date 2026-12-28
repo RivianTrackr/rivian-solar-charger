@@ -63,7 +63,7 @@ def snapshot() -> dict:
     """{"reachable", "on", "status"} in one round trip."""
     r = sh(f"launchctl print gui/$(id -u)/{LABEL} >/dev/null 2>&1 && echo ON || echo OFF; "
            f"echo @@@; cat {STATUS} 2>/dev/null; echo @@@; cat {HERE}/config.json; "
-           f"echo @@@; ls -a {HERE}/.secrets 2>/dev/null")
+           f"echo @@@; ls -a {HERE}/.secrets 2>/dev/null; echo @@@; cat {HERE}/update.json 2>/dev/null")
     if r.returncode == 255 or not r.stdout:
         return {"reachable": False, "on": False, "status": {}}
     parts = r.stdout.split("@@@\n")
@@ -78,7 +78,8 @@ def snapshot() -> dict:
         CFG.clear()
         CFG.update(cfg)
     files = set(parts[3].split()) if len(parts) > 3 else set()
-    return {"reachable": True, "on": parts[0].strip() == "ON", "status": load(1), "files": files}
+    return {"reachable": True, "on": parts[0].strip() == "ON", "status": load(1), "files": files,
+            "update": load(4).get("available")}
 
 
 def account_status(snap: dict) -> dict:
@@ -379,7 +380,7 @@ def view(snap: dict, busy: bool = False, now: datetime | None = None) -> dict:
     return {"on": on, "reachable": reach, "busy": busy, "can_toggle": reach and not busy,
             "subtitle": subtitle, "dot": dot,
             "hero": {"sky": "day" if day else "night", "pill": pill, "note": note, "action": action, "cars": rows},
-            "tiles": tiles, "sun": sun_card, "today": today}
+            "tiles": tiles, "sun": sun_card, "today": today, "update": snap.get("update")}
 
 
 ICON_NAMES = ["sun.max.fill", "bolt.fill", "bolt.slash.fill", "house.fill", "battery.100percent",
@@ -622,6 +623,8 @@ class Controller(NSObject):
             AppHelper.callAfter(self.toggle_, None)
         elif msg == "settings":
             AppHelper.callAfter(self.showSettings)
+        elif msg == "update":
+            AppHelper.callAfter(self.check_updates)
         elif msg == "about":
             AppHelper.callAfter(self.about_, None)
         elif msg.startswith("signin:"):

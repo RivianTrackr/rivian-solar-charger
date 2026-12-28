@@ -2,6 +2,11 @@
 
 New features get a minor version (1.1.0). Fixes and polish get a patch version (1.0.1).
 
+## 1.2.1 (2026-12-28)
+
+### Added
+- **New version alerts.** If you've turned off automatic installs, you now get a notification for each new version, and the menu offers it until you install it.
+
 ## 1.2.0 (2026-12-28)
 
 ### Changed
