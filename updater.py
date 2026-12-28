@@ -4,6 +4,8 @@
     python updater.py --auto      # what the update agent runs: install a newer release if
                                   # "auto_update" is on and no car is charging
     python updater.py --now       # install a newer release right away
+    python updater.py --notes     # the versions and what a newer release brings, as JSON for the menu
+    python updater.py --whats-new # what the installed version brought, as JSON for the menu
 
 Only published releases of github.com/RivianTrackr/rivian-solar-charger are installed, over
 HTTPS. Settings, sign-ins, logs and the Python environment are kept. A folder that is a git
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -65,6 +68,26 @@ def latest() -> str:
 
 def is_newer(tag: str, have: str) -> bool:
     return version_tuple(tag) > version_tuple(have)
+
+
+def changes(changelog: str, after: str, upto: str) -> str:
+    """The parts of CHANGELOG.md newer than one version, up to and including another."""
+    out, keep = [], False
+    for line in changelog.splitlines():
+        if line.startswith("## "):
+            v = version_tuple(line[3:].split(" ")[0])
+            keep = version_tuple(after) < v <= version_tuple(upto)
+        if keep:
+            out.append(line)
+    return "\n".join(out).strip()
+
+
+def whats_new(have: str) -> dict:
+    """What the installed version brought, from the changelog that came with it."""
+    with open(os.path.join(HERE, "CHANGELOG.md")) as f:
+        text = f.read()
+    older = [v for v in re.findall(r"^## (\S+)", text, re.M) if version_tuple(v) < version_tuple(have)]
+    return {"installed": have, "notes": changes(text, older[0] if older else "0", have)}
 
 
 def busy() -> str | None:
@@ -132,7 +155,7 @@ def install(tag: str) -> None:
         r = subprocess.run([os.path.join(HERE, ".venv", "bin", "python"), "-m", "pip", "install",
                             "--quiet", *pkgs], capture_output=True, text=True)
         log("updated Python packages" if r.returncode == 0 else f"pip failed: {r.stderr[-300:]}")
-    notify(f"Updated to {tag.lstrip('v')}.")
+    notify(f"Updated to {tag.lstrip('v')}. See what's new in Settings, under Advanced.")
     try:
         os.setsid()  # when the menu started this, restarting the menu mustn't stop it halfway
     except OSError:
@@ -155,6 +178,9 @@ def notify(text: str) -> None:
 
 def main(args: list[str]) -> int:
     have = current()
+    if "--whats-new" in args:
+        print(json.dumps(whats_new(have)))
+        return 0
     if os.path.isdir(os.path.join(HERE, ".git")) and "--force" not in args:
         print(f"{HERE} is a git checkout, so it isn't updated from releases. Use git pull.")
         return 0
@@ -163,6 +189,15 @@ def main(args: list[str]) -> int:
     except Exception as e:  # offline, GitHub down, rate limited: try again next time
         log(f"couldn't check for updates: {e}")
         return 1
+    if "--notes" in args:
+        new = tag.lstrip("v")
+        try:
+            text = fetch(f"https://raw.githubusercontent.com/{REPO}/{tag}/CHANGELOG.md").decode()
+            notes = changes(text, have, new)
+        except Exception:  # the update matters more than its notes
+            notes = ""
+        print(json.dumps({"installed": have, "latest": new, "notes": notes}))
+        return 0
     if "--check" in args:
         print(f"installed {have}, latest {tag.lstrip('v')}")
         return 0

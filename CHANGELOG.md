@@ -2,6 +2,11 @@
 
 New features get a minor version (1.1.0). Fixes and polish get a patch version (1.0.1).
 
+## 1.1.0 (2026-12-28)
+
+### Added
+- **What's new.** Check Now shows what an update brings before you install it, and Settings has a What's New button for the version you have.
+
 ## 1.0.4 (2026-12-28)
 
 ### Fixed

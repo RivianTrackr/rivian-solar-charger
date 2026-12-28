@@ -20,6 +20,19 @@ class UpdaterTest(unittest.TestCase):
         self.assertFalse(updater.is_newer("v1.3.2", "1.3.2"))
         self.assertFalse(updater.is_newer("v1.3.1", "1.3.2"))
 
+    def test_notes_cover_every_version_since_the_installed_one(self):
+        log = "# Changelog\nintro\n\n## 1.1.0 (d)\n- c\n\n## 1.0.4 (d)\n- b\n\n## 1.0.3 (d)\n- a\n"
+        self.assertEqual(updater.changes(log, "1.0.3", "1.1.0"), "## 1.1.0 (d)\n- c\n\n## 1.0.4 (d)\n- b")
+        self.assertEqual(updater.changes(log, "1.1.0", "1.1.0"), "")
+        with tempfile.TemporaryDirectory() as d:
+            here, updater.HERE = updater.HERE, d
+            try:
+                write(f"{d}/CHANGELOG.md", log)
+                self.assertEqual(updater.whats_new("1.0.4")["notes"], "## 1.0.4 (d)\n- b")
+                self.assertEqual(updater.whats_new("1.0.3")["notes"], "## 1.0.3 (d)\n- a")
+            finally:
+                updater.HERE = here
+
     def test_copy_keeps_settings_and_sign_ins(self):
         with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dest:
             write(f"{src}/menubar.py", "new")

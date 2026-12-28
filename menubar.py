@@ -26,6 +26,7 @@ from PyObjCTools import AppHelper
 from WebKit import WKUserContentController, WKWebView, WKWebViewConfiguration
 
 from settings import SettingsWindow
+from updater import is_newer
 from version import __version__
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -419,19 +420,77 @@ def alert() -> NSAlert:
     return a
 
 
-def inform(title: str, text: str) -> None:
+def notes_text(md: str):
+    """Changelog text (headings, "- " lines and **bold**) in the system font."""
+    from AppKit import (NSColor, NSFontAttributeName, NSForegroundColorAttributeName,
+                        NSMutableAttributedString, NSMutableParagraphStyle, NSParagraphStyleAttributeName)
+    size, out = NSFont.smallSystemFontSize() + 1, NSMutableAttributedString.alloc().init()
+    regular, bold = NSFont.systemFontOfSize_(size), NSFont.boldSystemFontOfSize_(size)
+
+    def add(text: str, font, style):
+        out.appendAttributedString_(NSMutableAttributedString.alloc().initWithString_attributes_(
+            text, {NSFontAttributeName: font, NSForegroundColorAttributeName: NSColor.labelColor(),
+                   NSParagraphStyleAttributeName: style}))
+
+    lines = [x for x in md.splitlines() if x.strip()]
+    if sum(x.startswith("## ") for x in lines) == 1:  # one version: the title already names it
+        lines = [x for x in lines if not x.startswith("## ")]
+    for i, line in enumerate(lines):
+        style = NSMutableParagraphStyle.alloc().init()
+        head = re.match(r"#+ ", line)
+        if head:
+            style.setParagraphSpacingBefore_(10 if i else 0)
+            style.setParagraphSpacing_(3)
+            line = line[head.end():]
+        elif line.startswith("- "):
+            style.setHeadIndent_(12)
+            style.setParagraphSpacing_(4)
+            style.setTabStops_([])
+            style.setDefaultTabInterval_(12)
+            line = "•\t" + line[2:]
+        for j, part in enumerate(line.split("**")):
+            if part:
+                add(part, bold if head or j % 2 else regular, style)
+        add("\n" if i < len(lines) - 1 else "", regular, style)
+    return out
+
+
+def add_notes(a: NSAlert, md: str | None) -> None:
+    """Put release notes in the alert, scrolling when they're long."""
+    if not md:
+        return
+    from AppKit import NSScrollView, NSTextView
+    width = 400
+    tv = NSTextView.alloc().initWithFrame_(NSMakeRect(0, 0, width, 10))
+    tv.setEditable_(False)
+    tv.setDrawsBackground_(False)
+    tv.setTextContainerInset_(NSMakeSize(4, 6))
+    tv.textStorage().setAttributedString_(notes_text(md))
+    tv.layoutManager().ensureLayoutForTextContainer_(tv.textContainer())
+    height = tv.layoutManager().usedRectForTextContainer_(tv.textContainer()).size.height + 12
+    tv.setFrameSize_(NSMakeSize(width, height))
+    box = NSScrollView.alloc().initWithFrame_(NSMakeRect(0, 0, width, min(height, 260)))
+    box.setHasVerticalScroller_(height > 260)
+    box.setDrawsBackground_(False)
+    box.setDocumentView_(tv)
+    a.setAccessoryView_(box)
+
+
+def inform(title: str, text: str, notes: str | None = None) -> None:
     NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
     a = alert()
     a.setMessageText_(title)
     a.setInformativeText_(text)
+    add_notes(a, notes)
     a.runModal()
 
 
-def confirm(title: str, text: str, ok: str) -> bool:
+def confirm(title: str, text: str, ok: str, notes: str | None = None) -> bool:
     NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
     a = alert()
     a.setMessageText_(title)
     a.setInformativeText_(text)
+    add_notes(a, notes)
     a.addButtonWithTitle_(ok)
     a.addButtonWithTitle_("Cancel")
     return a.runModal() == NSAlertFirstButtonReturn
@@ -610,21 +669,36 @@ class Controller(NSObject):
     def check_updates(self):
         """Ask the service's Mac for a newer release and install it there."""
         def work():
-            r = sh(f"cd {HERE} && .venv/bin/python updater.py --check", timeout=40)
-            out = (r.stdout or r.stderr).strip()
+            r = sh(f"cd {HERE} && .venv/bin/python updater.py --notes", timeout=40)
 
             def done():
-                parts = out.split()
-                if r.returncode != 0 or len(parts) < 4 or parts[0] != "installed":
+                try:
+                    u = json.loads(r.stdout)
+                    have, new = u["installed"], u["latest"]
+                except (ValueError, KeyError, TypeError):
+                    out = (r.stdout or r.stderr).strip()
                     inform("Couldn't check for updates", out[-300:] or "No answer from GitHub.")
                     return
-                have, new = parts[1].rstrip(","), parts[3]
-                if tuple(map(int, new.split("."))) <= tuple(map(int, have.split("."))):
+                if not is_newer(new, have):
                     inform("You're up to date", f"Version {have} is the latest.")
-                elif confirm(f"Version {new} is available", f"You have {have}. Install it now? "
-                             "Solar Charger restarts, which takes a few seconds.", "Install"):
+                elif confirm(f"Version {new} is available", f"You have {have}. Installing restarts "
+                             "Solar Charger, which takes a few seconds.", "Install", u.get("notes")):
                     self.run_in_background(f"cd {HERE} && .venv/bin/python updater.py --now",
                                            "Couldn't install the update")
+            AppHelper.callAfter(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    @objc.python_method
+    def whats_new(self):
+        def work():
+            r = sh(f"cd {HERE} && .venv/bin/python updater.py --whats-new", timeout=20)
+
+            def done():
+                try:
+                    u = json.loads(r.stdout)
+                    inform(f"What's new in {u['installed']}", "", u["notes"])
+                except (ValueError, KeyError, TypeError):
+                    inform("Couldn't open the release notes", (r.stderr or "No answer.").strip()[-300:])
             AppHelper.callAfter(done)
         threading.Thread(target=work, daemon=True).start()
 
@@ -634,7 +708,8 @@ class Controller(NSObject):
             dict(CFG), save_config, {"accounts": account_status(self.snap), "on_signin": open_signin,
                                      "service_on": self.snap["on"], "on_log": lambda: self.showLog_(None),
                                      "on_restore": lambda: self.restore_(None),
-                                     "on_update": self.check_updates, "version": __version__})
+                                     "on_update": self.check_updates,
+                                     "on_whats_new": self.whats_new, "version": __version__})
         self.settings.show()
 
     def about_(self, _):

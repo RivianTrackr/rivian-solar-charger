@@ -375,7 +375,10 @@ class SettingsWindow(NSObject):
         accounts = self.extras.get("accounts") or {}
         self.awake = sw(self.cfg.get("keep_awake", True))
         self.auto_update = sw(self.cfg.get("auto_update", True))
-        update_now = NSButton.buttonWithTitle_target_action_("Check Now", self, "checkUpdates:")
+        updates = NSStackView.stackViewWithViews_([
+            NSButton.buttonWithTitle_target_action_("What's New", self, "whatsNew:"),
+            NSButton.buttonWithTitle_target_action_("Check Now", self, "checkUpdates:")])
+        updates.setSpacing_(8)
         acct_rows = []
         for kind, name in (("rivian", "Rivian"), ("tesla", "Tesla")):
             state = accounts.get(kind, "Not signed in")
@@ -399,7 +402,7 @@ class SettingsWindow(NSObject):
             ("Updates", [
                 row("Install automatically", self.auto_update,
                     "New versions from GitHub install by themselves, only while no car is charging."),
-                row(f"Version {self.extras.get('version', '')}", update_now),
+                row(f"Version {self.extras.get('version', '')}", updates),
             ], None),
             ("Sleep", [
                 row("Keep the Mac awake", self.awake,
@@ -595,6 +598,9 @@ class SettingsWindow(NSObject):
 
     def checkUpdates_(self, _):
         (self.extras.get("on_update") or (lambda: None))()
+
+    def whatsNew_(self, _):
+        (self.extras.get("on_whats_new") or (lambda: None))()
 
     def restoreSchedules_(self, _):
         (self.extras.get("on_restore") or (lambda: None))()
