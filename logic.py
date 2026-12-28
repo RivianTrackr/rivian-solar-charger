@@ -39,6 +39,8 @@ class State:
     above_count: int = 0    # checks in a row with enough surplus to start
     below_count: int = 0    # checks in a row with too little surplus to continue
     last_change: float = 0.0  # epoch seconds of the last amps change
+    bright_at: float = 0.0     # last time the panels made enough to charge a car
+    bright_since: float = 0.0  # start of the current bright spell, 0 when there is none
 
 
 @dataclass
@@ -49,6 +51,9 @@ class Decision:
     targets: list[str] = field(default_factory=list)  # cars that get a charge window
     surplus_w: float = 0.0
     state: State = field(default_factory=State)
+
+
+STEADY_S = 600  # how long the panels must be dim, or bright again, before it counts
 
 
 def in_window(now: datetime, start: str, end: str) -> bool:
@@ -69,6 +74,18 @@ def decide(r: Reading, st: State, cfg: dict, now: datetime) -> Decision:
     house_w = max(0.0, r.load_w - car_w)
     surplus = r.solar_w - house_w - cfg["margin_w"]
     target = max(0, min(max_a, int(surplus // wpa)))
+
+    # What the panels really make. The forecast only counts direct sunshine, so a bright but
+    # cloudy day looks like no sun at all.
+    if r.solar_w >= min_a * wpa:
+        new.bright_at = ts
+        new.bright_since = st.bright_since or ts
+    else:
+        new.bright_since = 0.0
+    if st.mode == "backup":  # passing clouds shouldn't switch grid charging on and off
+        bright = new.bright_since > 0 and ts - new.bright_since >= STEADY_S
+    else:
+        bright = ts - new.bright_at < STEADY_S
 
     # Weather: with plenty of sun still to come, the Powerwalls will fill anyway,
     # so the car can start sooner.
@@ -103,7 +120,7 @@ def decide(r: Reading, st: State, cfg: dict, now: datetime) -> Decision:
     if not needy:
         return done("idle", 0, "no car plugged in", reset=True)
 
-    # 2. No more sun expected today (before sunrise, or none left this afternoon or evening):
+    # 2. No more sun today (before sunrise, or none left in the forecast and the panels are dim):
     #    charge every car to its own limit from the grid or Powerwalls, so it's ready by morning.
     #    With grid_wait on, not before grid_start, for plans that cost more in the evening.
     wait_until = None
@@ -112,7 +129,8 @@ def decide(r: Reading, st: State, cfg: dict, now: datetime) -> Decision:
         rise = r.sun.get("sunrise")
         dark = bool(rise) and hhmm < rise
         start = w.get("grid_start", "23:00") if w.get("grid_wait") else None
-        done_today = dark or r.sun["sun_left_today_h"] < 0.5
+        after = bool(r.sun.get("sunset")) and hhmm >= r.sun["sunset"]
+        done_today = dark or (r.sun["sun_left_today_h"] < 0.5 and (after or not bright))
         if done_today and start and not in_window(now, start, rise or "07:00"):
             wait_until = start
         elif done_today:

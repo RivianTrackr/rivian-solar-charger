@@ -554,7 +554,7 @@ class Charger:
                 log.warning("Tesla didn't take the Powerwall release, trying again at the next check")
 
     def assumed_settings(self) -> dict:
-        """What versions before 1.0.1 always went back to, for a hold one of them started."""
+        """What early versions always went back to, for a hold one of them started."""
         n = self.cfg.get("powerwalls_normally") or {}
         return {"mode": n.get("mode", "self_consumption"), "grid_charging": bool(n.get("grid_charging", True))}
 

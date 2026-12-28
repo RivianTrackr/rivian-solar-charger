@@ -2,7 +2,7 @@ import json
 import os
 import sys
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from logic import Car, Reading, State, decide  # noqa: E402
@@ -158,6 +158,35 @@ class Logic(unittest.TestCase):
             d = decide(rd(sun=DONE), st, cfg, datetime(2026, 12, 18, 16, 0))
             st = d.state
         self.assertEqual(d.mode, "solar")
+
+    def drive(self, watts, st, start, sun=DONE):
+        """One check a minute with these solar readings. Returns the mode after each."""
+        modes = []
+        for i, w in enumerate(watts):
+            d = decide(rd(solar=w, pw=50, sun=sun), st, CFG, start + timedelta(minutes=i))
+            st = d.state
+            modes.append(d.mode)
+        return modes, st
+
+    def test_bright_but_cloudy_day_waits_for_the_panels(self):
+        noon = datetime(2026, 12, 18, 13, 0)  # the forecast has no direct sun left
+        modes, st = self.drive([8000] * 5 + [500] * 9, State(), noon)
+        self.assertEqual(set(modes), {"idle"})                      # a short dim spell doesn't count
+        modes, st = self.drive([500] * 5, st, noon + timedelta(minutes=14))
+        self.assertEqual(modes[-1], "backup")                       # a long one does
+        later = noon + timedelta(minutes=19)
+        modes, st = self.drive([8000] * 5 + [500] + [8000] * 9, st, later)
+        self.assertEqual(set(modes), {"backup"})                    # nor does a short bright one
+        modes, _ = self.drive([8000] * 5, st, later + timedelta(minutes=15))
+        self.assertEqual(modes[-1], "idle")
+
+    def test_dim_day_charges_from_the_grid_at_once(self):
+        modes, _ = self.drive([500], State(), datetime(2026, 12, 18, 13, 0))
+        self.assertEqual(modes, ["backup"])
+
+    def test_after_sunset_the_panels_dont_matter(self):
+        modes, _ = self.drive([8000], State(), datetime(2026, 12, 18, 17, 35))
+        self.assertEqual(modes, ["backup"])
 
     def test_without_forecast_uses_the_backup_floor(self):
         night = rd(solar=0, pw=30, batt=70)

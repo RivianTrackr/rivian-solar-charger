@@ -336,8 +336,8 @@ class SettingsWindow(NSObject):
              None),
             ("After sunset", [
                 row("Charge to the limit after sunset", self.wx_full,
-                    "Once no more sun is expected today, each car charges to its own limit "
-                    "before morning."),
+                    "Once no more sun is expected today and your panels have gone quiet, each car "
+                    "charges to its own limit before morning."),
                 row("Charge from the grid, not the Powerwalls", self.wx_grid,
                     "While a car charges, the Powerwalls switch to Backup-only with grid charging "
                     "off, then back to your own settings."),

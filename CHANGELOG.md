@@ -2,6 +2,11 @@
 
 New features get a minor version (1.1.0). Fixes and polish get a patch version (1.0.1).
 
+## 1.2.0 (2026-12-28)
+
+### Changed
+- **Bright but cloudy days.** Before charging from the grid during the day, it now checks what your panels really make. The forecast only counts direct sunshine, so a cloudy day with good solar looked like no sun at all. While the panels make 2 kW or more, the car waits for the sun. Passing clouds don't switch it back and forth.
+
 ## 1.1.0 (2026-12-28)
 
 ### Added
