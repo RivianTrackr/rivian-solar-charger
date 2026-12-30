@@ -2,6 +2,11 @@
 
 New features get a minor version (1.1.0). Fixes and polish get a patch version (1.0.1).
 
+## 1.2.3 (2026-12-29)
+
+### Changed
+- **One choice for after sunset.** Settings now asks how to charge your cars after sunset: **To their limit**, **Only if they're low** or **Not at all**. It replaces two switches that overlapped, and you only see the settings that go with your choice.
+
 ## 1.2.2 (2026-12-29)
 
 ### Added

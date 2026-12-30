@@ -10,7 +10,7 @@ import objc
 from AppKit import (
     NSApplication, NSBackingStoreBuffered, NSBox, NSButton, NSColor, NSDatePicker,
     NSDatePickerElementFlagHourMinute, NSDatePickerStyleTextFieldAndStepper, NSFont, NSFontWeightSemibold,
-    NSImage, NSNumberFormatter, NSStackView,
+    NSImage, NSNumberFormatter, NSPopUpButton, NSStackView,
     NSStepper, NSSwitch, NSTextField, NSToolbar, NSToolbarItem, NSUserInterfaceLayoutOrientationVertical,
     NSView, NSWindow, NSWindowStyleMaskClosable, NSWindowStyleMaskTitled,
 )
@@ -19,6 +19,11 @@ from PyObjCTools import AppHelper
 
 from logic import top_up_target
 
+# after sunset: (choice, menu title, help)
+NIGHT = [("limit", "To their limit", "Once no more sun is expected today and your panels have gone quiet, each "
+                                     "car charges to its own limit before morning."),
+         ("low", "Only if they're low", "A low car gets a top-up overnight. Otherwise your cars wait for the sun."),
+         ("none", "Not at all", "Your cars only charge from extra solar.")]
 WIDTH = 500          # content width of every tab
 TABS = [("charging", "Charging", "bolt.car"),
         ("sun", "Sun & Night", "sun.max"),
@@ -181,8 +186,8 @@ def row(title: str, control: NSView, help: str | NSTextField | None = None) -> N
     return r
 
 
-def group(rows: list[NSView]) -> NSBox:
-    """Rounded group with hairlines between rows."""
+def group(rows: list[NSView], lines: dict) -> NSBox:
+    """Rounded group with hairlines between rows. lines gets the one above each row, to hide with it."""
     box = NSBox.alloc().init()
     box.setBoxType_(4)  # custom
     box.setTitlePosition_(0)  # no title
@@ -199,6 +204,7 @@ def group(rows: list[NSView]) -> NSBox:
         if i:
             line = NSBox.alloc().init()
             line.setBoxType_(2)  # separator
+            lines[id(r)] = line
             stack.addArrangedSubview_(line)
             line.leadingAnchor().constraintEqualToAnchor_constant_(stack.leadingAnchor(), 12).setActive_(True)
             line.trailingAnchor().constraintEqualToAnchor_constant_(stack.trailingAnchor(), -12).setActive_(True)
@@ -208,7 +214,21 @@ def group(rows: list[NSView]) -> NSBox:
     return box
 
 
-def page(sections: list, error: NSTextField) -> NSView:
+def night_choice(c: dict) -> str:
+    """What happens after sunset: "limit", "low" or "none". Charging to the limit needs the forecast."""
+    w = c["weather"]
+    if w["enabled"] and w["charge_when_no_sun"]:
+        return "limit"
+    return "low" if c["backup"]["enabled"] else "none"
+
+
+def set_night_choice(c: dict, choice: str) -> None:
+    """With "limit", topping up a low car stays on for when the forecast can't be reached."""
+    c["weather"]["charge_when_no_sun"] = choice == "limit"
+    c["backup"]["enabled"] = choice != "none"
+
+
+def page(sections: list, error: NSTextField, lines: dict | None = None) -> NSView:
     """sections: [(header, [rows], footer text or view or None)]. Returns a padded view."""
     col = NSStackView.alloc().init()
     col.setOrientation_(NSUserInterfaceLayoutOrientationVertical)
@@ -222,7 +242,7 @@ def page(sections: list, error: NSTextField) -> NSView:
             col.setCustomSpacing_afterView_(6, h)
             prev = col.arrangedSubviews()[-2]
             col.setCustomSpacing_afterView_(20, prev)
-        g = group(rows)
+        g = group(rows, {} if lines is None else lines)
         col.addArrangedSubview_(g)
         g.widthAnchor().constraintEqualToConstant_(WIDTH).setActive_(True)
         if foot is not None:
@@ -311,9 +331,15 @@ class SettingsWindow(NSObject):
         # Sun & Night
         self.wx_on = sw(w["enabled"])
         self.wx_start = num(w["sunny_start_percent"], 30, 100, 5, "%")
-        self.wx_full = sw(w["charge_when_no_sun"])
+        self.night_cfg = {k: copy.deepcopy(self.cfg[k]) for k in ("weather", "backup")}
+        self.night_lines = {}
+        self.night = NSPopUpButton.alloc().initWithFrame_pullsDown_(NSMakeRect(0, 0, 0, 0), False)
+        self.night.addItemsWithTitles_([t for _, t, _ in NIGHT])
+        self.night.menu().setAutoenablesItems_(False)
+        self.night.setTarget_(self)
+        self.night.setAction_("nightChosen:")
+        self.night_help = hint("")
         self.wx_grid = sw(w["grid_not_powerwalls"])
-        self.backup_on = sw(b["enabled"])
         self.floor = num(b["floor_percent"], 10, 90, 5, "%")
         self.top_to = num(top_up_target(b), 15, 100, 5, "%")
         self.b_start = time_picker(b["start"])
@@ -325,9 +351,19 @@ class SettingsWindow(NSObject):
             p.setAction_("changed:")
         self.b_amps = num(b["amps"], 8, 48, 1, "A")
         self.b_kw = hint("")
-        self.top_note = footnote("")
         times = NSStackView.stackViewWithViews_([self.b_start, label("to", True), self.b_end])
         times.setSpacing_(6)
+        self.low_rows = [row("If a car is below", self.floor.view),
+                         row("Charge it to", self.top_to.view),
+                         row("Between", times)]
+        self.start_row = row("Don't start before", self.grid_start)
+        self.limit_rows = [row("Wait for a cheaper rate", self.grid_wait,
+                               "For electric plans that cost more in the evening."),
+                           self.start_row]
+        self.grid_rows = [row("Charging speed", self.b_amps.view, self.b_kw),
+                          row("Charge from the grid, not the Powerwalls", self.wx_grid,
+                              "While a car charges, the Powerwalls switch to Backup-only with grid "
+                              "charging off, then back to your own settings.")]
         sun = page([
             ("Sun forecast", [
                 row("Use the sun forecast", self.wx_on,
@@ -338,24 +374,10 @@ class SettingsWindow(NSObject):
                     "will still fill them.")],
              None),
             ("After sunset", [
-                row("Charge to the limit after sunset", self.wx_full,
-                    "Once no more sun is expected today and your panels have gone quiet, each car "
-                    "charges to its own limit before morning. Turn this off to wait for the sun instead."),
-                row("Charge from the grid, not the Powerwalls", self.wx_grid,
-                    "While a car charges, the Powerwalls switch to Backup-only with grid charging "
-                    "off, then back to your own settings."),
-                row("Wait for a cheaper rate", self.grid_wait,
-                    "For electric plans that cost more in the evening."),
-                row("Don't start before", self.grid_start),
-                row("Charging speed", self.b_amps.view, self.b_kw)],
-             "Charging to the limit needs the sun forecast."),
-            ("Overnight top-up", [
-                row("Top up a low car", self.backup_on),
-                row("If a car is below", self.floor.view),
-                row("Charge it to", self.top_to.view),
-                row("Between", times)],
-             self.top_note),
-        ], err())
+                row("Charge my cars", self.night, self.night_help),
+                *self.low_rows, *self.limit_rows, *self.grid_rows],
+             None),
+        ], err(), self.night_lines)
 
         # Home
         loc = self.cfg.get("home_location") or {}
@@ -436,6 +458,7 @@ class SettingsWindow(NSObject):
         self.window.setToolbar_(tb)
         self.window.setToolbarStyle_(2)  # preference
         tb.setSelectedItemIdentifier_("charging")
+        self.tab = "charging"
         self.select("charging", animate=False)
         self.update_enabled()
         self.window.center()
@@ -467,7 +490,7 @@ class SettingsWindow(NSObject):
 
     @objc.python_method
     def select(self, key: str, animate: bool):
-        view = self.pages[key]
+        self.tab, view = key, self.pages[key]
         self.window.setTitle_(next(t[1] for t in TABS if t[0] == key))
         view.layoutSubtreeIfNeeded()
         size = view.fittingSize()
@@ -485,6 +508,10 @@ class SettingsWindow(NSObject):
         self.window.makeKeyAndOrderFront_(None)
 
     # saving
+    def nightChosen_(self, sender):
+        set_night_choice(self.night_cfg, NIGHT[sender.indexOfSelectedItem()][0])
+        self.changed()
+
     def changed_(self, _):
         self.changed()
 
@@ -497,24 +524,24 @@ class SettingsWindow(NSObject):
     @objc.python_method
     def update_enabled(self):
         wx = bool(self.wx_on.state())
-        full = wx and bool(self.wx_full.state())
         self.wx_start.setEnabled(wx)
-        self.wx_full.setEnabled_(wx)
-        self.grid_wait.setEnabled_(full)
-        self.grid_start.setEnabled_(full and bool(self.grid_wait.state()))
-        top_up = not full
-        self.backup_on.setEnabled_(top_up)
-        bk = top_up and bool(self.backup_on.state())
-        self.floor.setEnabled(bk)
-        self.top_to.setEnabled(bk)
-        self.b_start.setEnabled_(bk)
-        self.b_end.setEnabled_(bk)
-        self.wx_grid.setEnabled_(full or bk)
-        self.b_amps.setEnabled(full or bk)
-        self.top_note.setStringValue_(
-            "Not used while charging to the limit after sunset is on, since that covers it." if full
-            else "At the charging speed above. A car stops at its own limit if that's lower." if bk
-            else "With this off too, your cars only charge from extra solar.")
+        choice = night_choice({**self.night_cfg, "weather": {**self.night_cfg["weather"], "enabled": wx}})
+        i = [k for k, _, _ in NIGHT].index(choice)
+        self.night.selectItemAtIndex_(i)
+        self.night.itemAtIndex_(0).setEnabled_(wx)
+        self.night_help.setStringValue_(NIGHT[i][2] + ("" if wx else " Charging to the limit needs the sun forecast."))
+        shown = {id(r): choice == "low" for r in self.low_rows}
+        shown |= {id(r): choice == "limit" for r in self.limit_rows}
+        shown |= {id(r): choice != "none" for r in self.grid_rows}
+        shown[id(self.start_row)] = choice == "limit" and bool(self.grid_wait.state())
+        moved = False
+        for r in (*self.low_rows, *self.limit_rows, *self.grid_rows):
+            hide = not shown[id(r)]
+            moved |= r.isHidden() != hide
+            r.setHidden_(hide)
+            self.night_lines[id(r)].setHidden_(hide)
+        if moved and self.tab == "sun":
+            self.select("sun", animate=True)
         self.min_kw.setStringValue_(kw(self.min_a.value()))
         self.max_kw.setStringValue_(kw(self.max_a.value()))
         self.b_kw.setStringValue_(kw(self.b_amps.value()))
@@ -530,14 +557,14 @@ class SettingsWindow(NSObject):
         for v, s in zip(c["vehicles"], self.cars):
             v["enabled"] = bool(s.state())
         b = c["backup"]
-        b["enabled"] = bool(self.backup_on.state())
+        b["enabled"] = self.night_cfg["backup"]["enabled"]
         b["floor_percent"], b["target_percent"] = self.floor.value(), self.top_to.value()
         b["amps"] = self.b_amps.value()
         b["start"], b["end"] = picker_hhmm(self.b_start), picker_hhmm(self.b_end)
         w = c["weather"]
         w["enabled"] = bool(self.wx_on.state())
         w["sunny_start_percent"] = self.wx_start.value()
-        w["charge_when_no_sun"] = bool(self.wx_full.state())
+        w["charge_when_no_sun"] = self.night_cfg["weather"]["charge_when_no_sun"]
         w["grid_not_powerwalls"] = bool(self.wx_grid.state())
         w["grid_wait"] = bool(self.grid_wait.state())
         w["grid_start"] = picker_hhmm(self.grid_start)
