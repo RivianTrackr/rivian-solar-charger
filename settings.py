@@ -17,6 +17,8 @@ from AppKit import (
 from Foundation import NSEdgeInsetsMake, NSMakeRect, NSObject
 from PyObjCTools import AppHelper
 
+from logic import top_up_target
+
 WIDTH = 500          # content width of every tab
 TABS = [("charging", "Charging", "bolt.car"),
         ("sun", "Sun & Night", "sun.max"),
@@ -313,6 +315,7 @@ class SettingsWindow(NSObject):
         self.wx_grid = sw(w["grid_not_powerwalls"])
         self.backup_on = sw(b["enabled"])
         self.floor = num(b["floor_percent"], 10, 90, 5, "%")
+        self.top_to = num(top_up_target(b), 15, 100, 5, "%")
         self.b_start = time_picker(b["start"])
         self.b_end = time_picker(b["end"])
         self.grid_wait = sw(w["grid_wait"])
@@ -337,7 +340,7 @@ class SettingsWindow(NSObject):
             ("After sunset", [
                 row("Charge to the limit after sunset", self.wx_full,
                     "Once no more sun is expected today and your panels have gone quiet, each car "
-                    "charges to its own limit before morning."),
+                    "charges to its own limit before morning. Turn this off to wait for the sun instead."),
                 row("Charge from the grid, not the Powerwalls", self.wx_grid,
                     "While a car charges, the Powerwalls switch to Backup-only with grid charging "
                     "off, then back to your own settings."),
@@ -345,10 +348,11 @@ class SettingsWindow(NSObject):
                     "For electric plans that cost more in the evening."),
                 row("Don't start before", self.grid_start),
                 row("Charging speed", self.b_amps.view, self.b_kw)],
-             "Needs the sun forecast."),
+             "Charging to the limit needs the sun forecast."),
             ("Overnight top-up", [
                 row("Top up a low car", self.backup_on),
                 row("If a car is below", self.floor.view),
+                row("Charge it to", self.top_to.view),
                 row("Between", times)],
              self.top_note),
         ], err())
@@ -496,19 +500,21 @@ class SettingsWindow(NSObject):
         full = wx and bool(self.wx_full.state())
         self.wx_start.setEnabled(wx)
         self.wx_full.setEnabled_(wx)
-        self.wx_grid.setEnabled_(full)
         self.grid_wait.setEnabled_(full)
         self.grid_start.setEnabled_(full and bool(self.grid_wait.state()))
-        top_up = not wx
+        top_up = not full
         self.backup_on.setEnabled_(top_up)
         bk = top_up and bool(self.backup_on.state())
         self.floor.setEnabled(bk)
+        self.top_to.setEnabled(bk)
         self.b_start.setEnabled_(bk)
         self.b_end.setEnabled_(bk)
+        self.wx_grid.setEnabled_(full or bk)
         self.b_amps.setEnabled(full or bk)
         self.top_note.setStringValue_(
-            "Not used while the sun forecast is on, since charging to the limit after sunset "
-            "covers it." if wx else "Charges a low car overnight at the charging speed above.")
+            "Not used while charging to the limit after sunset is on, since that covers it." if full
+            else "At the charging speed above. A car stops at its own limit if that's lower." if bk
+            else "With this off too, your cars only charge from extra solar.")
         self.min_kw.setStringValue_(kw(self.min_a.value()))
         self.max_kw.setStringValue_(kw(self.max_a.value()))
         self.b_kw.setStringValue_(kw(self.b_amps.value()))
@@ -525,7 +531,7 @@ class SettingsWindow(NSObject):
             v["enabled"] = bool(s.state())
         b = c["backup"]
         b["enabled"] = bool(self.backup_on.state())
-        b["floor_percent"] = self.floor.value()
+        b["floor_percent"], b["target_percent"] = self.floor.value(), self.top_to.value()
         b["amps"] = self.b_amps.value()
         b["start"], b["end"] = picker_hhmm(self.b_start), picker_hhmm(self.b_end)
         w = c["weather"]
@@ -621,6 +627,8 @@ def validate(c: dict) -> str | None:
         return "The stop level must be below the start level. Not saved yet."
     if c["min_amps"] > c["max_amps"]:
         return "Lowest amps can't be above highest. Not saved yet."
+    if c["backup"]["enabled"] and c["backup"]["floor_percent"] >= top_up_target(c["backup"]):
+        return "The overnight top-up has to charge to more than its low level. Not saved yet."
     if c["backup"]["start"] == c["backup"]["end"]:
         return "The overnight start and end can't match. Not saved yet."
     return None

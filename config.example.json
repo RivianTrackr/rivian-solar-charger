@@ -29,7 +29,7 @@
     "start": "00:00",
     "end": "06:00",
     "floor_percent": 40,
-    "overshoot_percent": 5,
+    "target_percent": 45,
     "amps": 32
   },
   "weather": {

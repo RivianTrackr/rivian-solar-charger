@@ -63,6 +63,11 @@ def in_window(now: datetime, start: str, end: str) -> bool:
     return s <= t < e if s <= e else (t >= s or t < e)
 
 
+def top_up_target(b: dict) -> int:
+    """Where the overnight top-up stops. Settings saved before 1.2.2 only have the points above the floor."""
+    return max(b["floor_percent"], b.get("target_percent", b["floor_percent"] + b.get("overshoot_percent", 5)))
+
+
 def decide(r: Reading, st: State, cfg: dict, now: datetime) -> Decision:
     wpa = cfg["watts_per_amp"]
     min_a, max_a = cfg["min_amps"], cfg["max_amps"]
@@ -124,7 +129,8 @@ def decide(r: Reading, st: State, cfg: dict, now: datetime) -> Decision:
     #    charge every car to its own limit from the grid or Powerwalls, so it's ready by morning.
     #    With grid_wait on, not before grid_start, for plans that cost more in the evening.
     wait_until = None
-    if use_sun and w.get("charge_when_no_sun", True) and needy:
+    to_limit = use_sun and w.get("charge_when_no_sun", True)
+    if to_limit:
         hhmm = now.strftime("%H:%M")
         rise = r.sun.get("sunrise")
         dark = bool(rise) and hhmm < rise
@@ -139,12 +145,12 @@ def decide(r: Reading, st: State, cfg: dict, now: datetime) -> Decision:
                         f"no more sun today, charging {', '.join(map(level, needy))} to the limit",
                         needy, reset=True)
 
-    # 2b. Without a forecast: the overnight backup tops up a car that's low.
+    # 2b. When that's off, or there's no forecast: the overnight backup tops up a car that's low.
     b = cfg["backup"]
-    if not use_sun and b["enabled"] and in_window(now, b["start"], b["end"]):
+    if not to_limit and b["enabled"] and in_window(now, b["start"], b["end"]):
         floor = b["floor_percent"]
-        low = [c for c in needy if c.battery < floor or (
-            st.mode == "backup" and c.battery < floor + b["overshoot_percent"])]
+        top_to = top_up_target(b)
+        low = [c for c in needy if c.battery < floor or (st.mode == "backup" and c.battery < top_to)]
         if low:
             return done("backup", b["amps"],
                         f"backup: {', '.join(map(level, low))}, floor {floor}%", low, reset=True)

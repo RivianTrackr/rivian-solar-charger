@@ -2,6 +2,14 @@
 
 New features get a minor version (1.1.0). Fixes and polish get a patch version (1.0.1).
 
+## 1.2.2 (2026-12-29)
+
+### Added
+- **Charge it to.** You can now pick where Overnight top-up stops. It used to stop 5% above the low level, and still does until you change it.
+
+### Fixed
+- **Overnight top-up works with solar only.** With **Charge to the limit after sunset** turned off, a low car was left low all night. Now it still gets topped up overnight, unless you turn that off too.
+
 ## 1.2.1 (2026-12-28)
 
 ### Added

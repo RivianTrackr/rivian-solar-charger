@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from logic import Car, Reading, State, decide  # noqa: E402
+from logic import Car, Reading, State, decide, top_up_target  # noqa: E402
 
 CFG = json.load(open(os.path.join(os.path.dirname(__file__), "..", "config.example.json")))
 NOON = datetime(2026, 12, 18, 12, 0)
@@ -187,6 +187,33 @@ class Logic(unittest.TestCase):
     def test_after_sunset_the_panels_dont_matter(self):
         modes, _ = self.drive([8000], State(), datetime(2026, 12, 18, 17, 35))
         self.assertEqual(modes, ["backup"])
+
+    def test_solar_only_still_tops_up_a_low_car_overnight(self):
+        weather = {**CFG["weather"], "charge_when_no_sun": False}
+        cfg = {**CFG, "weather": weather}
+        low = lambda batt, **kw: rd(solar=0, pw=50, batt=batt, sun=DONE, **kw)  # noqa: E731
+        evening = datetime(2026, 12, 18, 21, 0)
+        self.assertEqual(decide(low(10), State(), cfg, evening).mode, "idle")   # not until midnight
+        d = decide(low(10), State(), cfg, NIGHT)
+        self.assertEqual((d.mode, d.amps, d.targets), ("backup", 32, ["R2"]))
+        self.assertEqual(decide(low(44, charging=True), d.state, cfg, NIGHT).mode, "backup")
+        self.assertEqual(decide(low(45, charging=True), d.state, cfg, NIGHT).mode, "idle")
+        self.assertEqual(decide(low(55), State(), cfg, NIGHT).mode, "idle")     # not a low car
+        self.assertEqual(decide(low(10), State(), cfg, datetime(2026, 12, 18, 6, 30)).mode, "idle")
+        cfg["backup"] = {**CFG["backup"], "target_percent": 60}                 # your own stopping point
+        self.assertEqual(decide(low(59, charging=True), d.state, cfg, NIGHT).mode, "backup")
+        self.assertEqual(decide(low(60, charging=True), d.state, cfg, NIGHT).mode, "idle")
+        self.assertEqual(decide(low(50), State(), cfg, NIGHT).mode, "idle")     # still starts below 40%
+        # with the top-up off too, only the sun charges a car
+        cfg["backup"] = {**CFG["backup"], "enabled": False}
+        self.assertEqual(decide(low(10), State(), cfg, NIGHT).mode, "idle")
+        self.assertEqual(decide(low(10), State(), CFG, NIGHT).targets, ["R2"])  # to the limit when it's on
+        self.assertIn("to the limit", decide(low(55), State(), CFG, NIGHT).reason)
+
+    def test_top_up_target_of_older_settings(self):
+        self.assertEqual(top_up_target({"floor_percent": 40, "overshoot_percent": 5}), 45)
+        self.assertEqual(top_up_target({"floor_percent": 60, "overshoot_percent": 5, "target_percent": 80}), 80)
+        self.assertEqual(top_up_target({"floor_percent": 60, "target_percent": 45}), 60)
 
     def test_without_forecast_uses_the_backup_floor(self):
         night = rd(solar=0, pw=30, batt=70)
