@@ -64,6 +64,32 @@ class ViewTest(unittest.TestCase):
         self.assertEqual(v["subtitle"], "Grid charging starts at 11:00 PM")
         self.assertEqual(v["hero"]["cars"][0]["meta"], "Plugged in, starts at 11:00 PM")
 
+    def test_night_waits_for_the_sun_at_tomorrows_level(self):
+        idle = {**STATUS, "mode": "idle", "hold": False, "reason": "idle: Powerwalls 80% of 95%",
+                "cars": [{**CARS[0], "charging": False}]}
+        v = self.view(idle)
+        self.assertEqual(v["subtitle"], "Waiting for the sun")
+        self.assertEqual(v["hero"]["note"], "Charging starts tomorrow once the Powerwalls are at 70% and there's extra solar.")
+        # after midnight the same sun counts as today's
+        early = self.view({**idle, "sun": {**SUN, "sun_left_today_h": 6}}, now=datetime(2026, 12, 20, 1, 0))
+        self.assertIn("starts today once the Powerwalls are at 70%", early["hero"]["note"])
+        # a cloudy tomorrow, or no forecast: the normal level
+        self.assertIn("at 95%", self.view({**idle, "sun": {**SUN, "sun_tomorrow_h": 2}})["hero"]["note"])
+        self.assertIn("at 95%", self.view({**idle, "sun": None})["hero"]["note"])
+        # by day nothing changes
+        noon = self.view({**idle, "sun": {**SUN, "sun_left_today_h": 5}}, now=datetime(2026, 12, 19, 12, 0))
+        self.assertEqual(noon["subtitle"], "Waiting for Powerwalls to reach 70%")
+
+    def test_night_with_a_low_car(self):
+        menubar.CFG["weather"]["charge_when_no_sun"] = False
+        menubar.CFG["backup"] = {"enabled": True, "start": "00:00", "end": "06:00", "floor_percent": 40}
+        low = {**STATUS, "mode": "idle", "hold": False, "reason": "idle: Powerwalls 80% of 95%",
+               "cars": [{**CARS[0], "charging": False, "battery": 30}]}
+        self.assertEqual((self.view(low)["subtitle"], self.view(low)["hero"]["note"]), ("Low car charges at 12:00 AM", None))
+        self.assertEqual(self.view(low, now=datetime(2026, 12, 20, 6, 30))["subtitle"], "Waiting for the sun")
+        menubar.CFG["backup"]["enabled"] = False
+        self.assertEqual(self.view(low)["subtitle"], "Waiting for the sun")
+
     def test_car_away_from_home(self):
         cars = [{**CARS[0], "charging": False, "plugged": False, "away": True, "charging_away": True},
                 {**CARS[1], "plugged": False, "away": True, "charging_away": False}]

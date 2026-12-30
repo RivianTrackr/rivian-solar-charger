@@ -143,8 +143,9 @@ def stale(iso: str | None, secs: int) -> bool:
     return not iso or (datetime.now() - datetime.fromisoformat(iso)).total_seconds() > secs
 
 
-def summary(s: dict, on: bool, reachable: bool = True) -> str:
+def summary(s: dict, on: bool, reachable: bool = True, now: datetime | None = None) -> str:
     """One plain sentence on what's happening."""
+    now = now or datetime.now()
     if not reachable:
         return f"Can't reach {REMOTE}."
     if s.get("error"):
@@ -166,6 +167,9 @@ def summary(s: dict, on: bool, reachable: bool = True) -> str:
         return "Both cars are charged" if len(cars) != 1 else f"{cars[0]['name']} is charged"
     if "no car plugged in" in reason:
         return "No car plugged in"
+    if reason and s.get("grid", "UP") == "UP" and not is_day(s, now):
+        top_up = top_up_start(s, now)
+        return f"Low car charges at {top_up}" if top_up else "Waiting for the sun"
     if "fell to" in reason:
         return f"Paused, Powerwalls below {CFG['pw_stop_percent']}%"
     if "too low" in reason:
@@ -173,7 +177,7 @@ def summary(s: dict, on: bool, reachable: bool = True) -> str:
     if re.search(r"waiting \(\d/\d\)", reason):
         return "Extra solar found, starting soon"
     if "Powerwalls" in reason:
-        return f"Waiting for Powerwalls to reach {start_level(s)}%"
+        return f"Waiting for Powerwalls to reach {start_level(s, now)}%"
     return "Waiting for extra solar" if reason else "Starting…"
 
 
@@ -181,6 +185,20 @@ def grid_start_text(s: dict) -> str | None:
     """"11:00 PM" while charging from the grid waits for the start time in Settings."""
     m = re.search(r"waiting for (\d\d:\d\d) to charge", s.get("reason") or "")
     return clock(datetime.strptime(m[1], "%H:%M")) if m else None
+
+
+def top_up_start(s: dict, now: datetime) -> str | None:
+    """"12:00 AM" when a plugged-in car is low enough for tonight's top-up, which hasn't started yet."""
+    b, w, hm = CFG.get("backup") or {}, weather_cfg(), now.strftime("%H:%M")
+    if not b.get("enabled") or (w["enabled"] and s.get("sun") and w["charge_when_no_sun"]):
+        return None
+    if not any(c.get("plugged") and c["battery"] < min(b["floor_percent"], c.get("limit") or 100)
+               for c in s.get("cars") or []):
+        return None
+    evening = now.hour >= 12
+    if hm < b["start"] or (evening and b["start"] < "12:00"):
+        return clock(datetime.strptime(b["start"], "%H:%M"))
+    return None
 
 
 def car_names() -> str:
@@ -193,10 +211,11 @@ def weather_cfg() -> dict:
             "charge_when_no_sun": True, "grid_not_powerwalls": True, "refresh_minutes": 60, **(CFG.get("weather") or {})}
 
 
-def start_level(s: dict) -> int:
-    """The Powerwall level that starts charging right now (lower on a sunny day)."""
+def start_level(s: dict, now: datetime) -> int:
+    """The Powerwall level that starts charging (lower on a sunny day). After sunset, tomorrow's."""
     w, sun = weather_cfg(), s.get("sun")
-    if w["enabled"] and sun and sun.get("sun_left_today_h", 0) >= w["sunny_hours"]:
+    hours = "sun_tomorrow_h" if sun and now.strftime("%H:%M") >= (sun.get("sunset") or "17:00") else "sun_left_today_h"
+    if w["enabled"] and sun and (sun.get(hours) or 0) >= w["sunny_hours"]:
         return min(CFG["pw_start_percent"], w["sunny_start_percent"])
     return CFG["pw_start_percent"]
 
@@ -264,7 +283,7 @@ def view(snap: dict, busy: bool = False, now: datetime | None = None) -> dict:
     accounts = account_status(snap) if reach else {}
     expired = next((k for k, v in accounts.items() if v != "Signed in"), None)
 
-    subtitle = summary(s, on, reach)
+    subtitle = summary(s, on, reach, now)
     if reach and s.get("checked_at") and stale(s["checked_at"], 600):
         subtitle += f" · {updated_text(s['checked_at']).lower()}"
     dot = ("red" if not reach or s.get("error") or expired else "green" if mode == "solar"
@@ -289,7 +308,10 @@ def view(snap: dict, busy: bool = False, now: datetime | None = None) -> dict:
     elif mode == "backup":
         pill = {"tone": "gold", "icon": "bolt.fill", "text": f"{car_kw} from the grid"}
     elif live and "Waiting for Powerwalls" in subtitle:
-        note = f"Powerwalls are at {s['powerwall']:.0f}%. Charging starts at {start_level(s)}%."
+        note = f"Powerwalls are at {s['powerwall']:.0f}%. Charging starts at {start_level(s, now)}%."
+    elif live and "Waiting for the sun" in subtitle:
+        note = (f"Charging starts {'today' if now.hour < 12 else 'tomorrow'} once the Powerwalls are at "
+                f"{start_level(s, now)}% and there's extra solar.")
 
     if pill and (pill["tone"] == "red" or pill["icon"] == "bolt.slash.fill"):
         subtitle = pill["text"]  # an outage or sign-in problem says so up top, not the raw error

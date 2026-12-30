@@ -2,6 +2,11 @@
 
 New features get a minor version (1.1.0). Fixes and polish get a patch version (1.0.1).
 
+## 1.2.4 (2026-12-29)
+
+### Fixed
+- **Clearer at night.** After sunset the menu said it was waiting for the Powerwalls to reach 95%, even with a sunny day ahead. Now it says it's waiting for the sun, and shows the level that will start charging tomorrow. If a low car is getting a top-up tonight, it says when.
+
 ## 1.2.3 (2026-12-29)
 
 ### Changed
