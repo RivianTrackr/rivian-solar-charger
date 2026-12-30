@@ -2,23 +2,17 @@
 
 New features get a minor version (1.1.0). Fixes and polish get a patch version (1.0.1).
 
-## 1.2.4 (2026-12-29)
+## 1.2.5 (2026-12-29)
 
-### Fixed
-- **Clearer at night.** After sunset the menu said it was waiting for the Powerwalls to reach 95%, even with a sunny day ahead. Now it says it's waiting for the sun, and shows the level that will start charging tomorrow. If a low car is getting a top-up tonight, it says when.
-
-## 1.2.3 (2026-12-29)
+Includes everything from 1.2.2, 1.2.3 and 1.2.4.
 
 ### Changed
 - **One choice for after sunset.** Settings now asks how to charge your cars after sunset: **To their limit**, **Only if they're low** or **Not at all**. It replaces two switches that overlapped, and you only see the settings that go with your choice.
-
-## 1.2.2 (2026-12-29)
-
-### Added
-- **Charge it to.** You can now pick where Overnight top-up stops. It used to stop 5% above the low level, and still does until you change it.
+- **Pick where a top-up stops.** With **Only if they're low**, **Charge it to** sets how far a low car charges overnight. It starts at 5% above the low level, as before.
 
 ### Fixed
-- **Overnight top-up works with solar only.** With **Charge to the limit after sunset** turned off, a low car was left low all night. Now it still gets topped up overnight, unless you turn that off too.
+- **A low car no longer stays low all night.** With charging to the limit turned off, the overnight top-up didn't run. Now it does, unless you pick **Not at all**.
+- **Clearer at night.** After sunset the menu said it was waiting for the Powerwalls to reach 95%, even with a sunny day ahead. Now it says it's waiting for the sun, and shows the level that will start charging tomorrow. If a low car is getting a top-up tonight, it says when.
 
 ## 1.2.1 (2026-12-28)
 
