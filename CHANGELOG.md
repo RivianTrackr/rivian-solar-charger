@@ -2,6 +2,11 @@
 
 New features get a minor version (1.1.0). Fixes and polish get a patch version (1.0.1).
 
+## 1.2.6 (2026-12-31)
+
+### Fixed
+- **Charging starts at sunset.** Each hour of the sun forecast was counted an hour late, so a plugged-in car could wait up to an hour after sunset before charging to its limit. The hours of sun left and the best hours of the day in the menu are now right too.
+
 ## 1.2.5 (2026-12-29)
 
 Includes everything from 1.2.2, 1.2.3 and 1.2.4.

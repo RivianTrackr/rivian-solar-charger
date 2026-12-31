@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 
 URL = ("https://api.open-meteo.com/v1/forecast?latitude={lat:.2f}&longitude={lon:.2f}"
        "&hourly=sunshine_duration&daily=sunshine_duration,sunrise,sunset&timezone=auto&forecast_days=2")
@@ -18,20 +18,24 @@ def fetch(lat: float, lon: float, timeout: float = 10) -> dict:
 def summarize(data: dict, now: datetime) -> dict:
     """Hours of sun: left today, all of today, all of tomorrow (in the forecast's own time zone)."""
     today = now.strftime("%Y-%m-%d")
-    hour = now.strftime("%Y-%m-%dT%H:00")
     h = data["hourly"]
-    left = sum(s for t, s in zip(h["time"], h["sunshine_duration"])
-               if t.startswith(today) and t >= hour and s is not None) / 3600
+    # Open-Meteo's value at 18:00 is the sun from 17:00 to 18:00, so file it under 17:00.
+    by_hour = {(datetime.fromisoformat(t) - timedelta(hours=1)).strftime("%Y-%m-%dT%H"): s
+               for t, s in zip(h["time"], h["sunshine_duration"]) if s is not None}
+    left = sum(s for t, s in by_hour.items() if t.startswith(today) and t >= now.strftime("%Y-%m-%dT%H")) / 3600
     d = dict(zip(data["daily"]["time"], data["daily"]["sunshine_duration"]))
     dates = data["daily"]["time"]
     tomorrow = dates[1] if len(dates) > 1 and dates[0] == today else None
     i = dates.index(today) if today in dates else None
     rise = data["daily"].get("sunrise", [None] * len(dates))[i] if i is not None else None
     sset = data["daily"].get("sunset", [None] * len(dates))[i] if i is not None else None
+    if sset and now.strftime("%H:%M") >= sset[11:16]:
+        left = 0  # the hour of sunset still has some sun in it, but it's over
+
     def hourly(day):  # minutes of sun in each hour, 0 to 23
         mins = [0] * 24
-        for t, s in zip(h["time"], h["sunshine_duration"]):
-            if day and t.startswith(day) and s is not None:
+        for t, s in by_hour.items():
+            if day and t.startswith(day):
                 mins[int(t[11:13])] = round(s / 60)
         return mins
     return {"sun_left_today_h": round(left, 1),
